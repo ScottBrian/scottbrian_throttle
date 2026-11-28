@@ -6,6 +6,9 @@ Licensed under the MIT License. See LICENSE file in the project root for
 details
 """
 
+########################################################################
+# Standard Library
+########################################################################
 import asyncio
 import concurrent.futures
 import gc
@@ -18,10 +21,6 @@ import time
 from collections import deque
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
-
-########################################################################
-# Standard Library
-########################################################################
 from enum import Enum, auto
 from time import perf_counter_ns
 from typing import Any, Final, ParamSpec, TypeVar, cast
@@ -44,6 +43,7 @@ from scottbrian_utils.testlib_verifier import verify_lib
 # Local
 ########################################################################
 import scottbrian_throttle
+from .conftest import ZeroDelayIntervals, Mode
 from scottbrian_throttle.throttle import FuncWithThrottleAttr, throttle
 from scottbrian_throttle.throttle_blocks import Throttle
 
@@ -71,12 +71,12 @@ class TestThrottleError(Exception):
     """Base class for exception in this module."""
 
 
-class Mode(Enum):
-    """Choose the test mode for sync or async."""
-
-    SYNC = auto()
-    SYNC_CONVERT = auto()
-    ASYNC = auto()
+# class Mode(Enum):
+#     """Choose the test mode for sync or async."""
+#
+#     SYNC = auto()
+#     SYNC_CONVERT = auto()
+#     ASYNC = auto()
 
 
 class MethodType(Enum):
@@ -755,13 +755,13 @@ class TestThrottle:
     ####################################################################
     @pytest.mark.parametrize("throttle_mode_arg", tuple(Mode))
     def test_throttle_establish_base_intervals(
-        self,
-        throttle_mode_arg: Mode,
+        self, throttle_mode_arg: Mode, test_intervals_state: ZeroDelayIntervals
     ) -> None:
         """Method to start throttle tests.
 
         Args:
             throttle_mode_arg: sync or async
+            test_intervals_state: set of zero delay intervals
 
         """
         send_interval = 0.0
@@ -774,6 +774,7 @@ class TestThrottle:
             request_style=RequestStyle.NO_ARGS,
             num_reqs_to_do=num_reqs_to_do,
             establish_intervals=True,
+            zero_delay_intervals=test_intervals_state,
         )
 
     ####################################################################
@@ -785,15 +786,18 @@ class TestThrottle:
         self,
         throttle_mode_arg: Mode,
         request_style_arg: RequestStyle,
+        test_intervals_state: ZeroDelayIntervals,
     ) -> None:
         """Method to start throttle tests.
 
         Args:
             throttle_mode_arg: sync or async
             request_style_arg: chooses function args mix
+            test_intervals_state: intervals for zero delay paths
 
         """
         gc.disable()
+        test_state.get("a_value", None)
         send_interval = 0.0
         self.throttle_router(
             reqs_per_sec=1,
@@ -801,6 +805,7 @@ class TestThrottle:
             bucket_size=1,
             send_interval=send_interval,
             request_style=request_style_arg,
+            zero_delay_intervals=test_intervals_state,
         )
         gc.enable()
 
@@ -816,6 +821,7 @@ class TestThrottle:
         reqs_per_sec_arg: float,
         bucket_size_arg: float,
         send_interval_mult_arg: float,
+        test_intervals_state: ZeroDelayIntervals,
     ) -> None:
         """Method to start throttle tests.
 
@@ -826,6 +832,7 @@ class TestThrottle:
             bucket_size_arg: bucket size for throttle
             send_interval_mult_arg: interval between each send of a
                                       request
+            test_intervals_state: set of zero delay intervals
 
         """
         send_interval = (1 / reqs_per_sec_arg) * send_interval_mult_arg
@@ -842,6 +849,7 @@ class TestThrottle:
             request_style=RequestStyle.POS_1,
             num_threads=num_threads_1_arg,
             num_reqs_to_do=8,
+            zero_delay_intervals=test_intervals_state,
         )
 
     ####################################################################
@@ -856,6 +864,7 @@ class TestThrottle:
         reqs_per_sec_arg: float,
         bucket_size_arg: float,
         send_interval_mult_arg: float,
+        test_intervals_state: ZeroDelayIntervals,
     ) -> None:
         """Method to start throttle tests.
 
@@ -866,6 +875,7 @@ class TestThrottle:
             bucket_size_arg: bucket size for throttle
             send_interval_mult_arg: interval between each send of a
                                       request
+            test_intervals_state: set of zero delay intervals
 
         """
         send_interval = (1 / reqs_per_sec_arg) * send_interval_mult_arg
@@ -877,6 +887,7 @@ class TestThrottle:
             request_style=RequestStyle.POS_1,
             num_threads=num_threads_2_arg,
             num_reqs_to_do=16,
+            zero_delay_intervals=test_intervals_state,
         )
 
     ####################################################################
@@ -926,6 +937,7 @@ class TestThrottle:
         num_threads: int = 0,
         num_reqs_to_do: int = 8,
         establish_intervals: bool = False,
+        zero_delay_intervals: ZeroDelayIntervals | None = None,
     ) -> None:
         """Create the throttle and validator and start the tests.
 
@@ -939,6 +951,7 @@ class TestThrottle:
             num_reqs_to_do: number of requests to do per thread
             establish_intervals: If True, make all send intervals and
                 targ delay intervals 0
+            zero_delay_intervals: intervals to use for zero delay paths
 
         """
         logger.debug(
@@ -984,6 +997,7 @@ class TestThrottle:
             t_throttle=a_throttle,
             num_threads=num_threads,
             establish_intervals=establish_intervals,
+            zero_delay_intervals=zero_delay_intervals,
         )
 
         ################################################################
@@ -1411,12 +1425,14 @@ class TestPieThrottle:
         self,
         throttle_mode_arg: Mode,
         request_style_arg: RequestStyle,
+        test_intervals_state: ZeroDelayIntervals,
     ) -> None:
         """Method to start throttle tests.
 
         Args:
             throttle_mode_arg: sync or async
             request_style_arg: chooses which function args to use
+            test_intervals_state: set of zero delay intervals
 
         """
         ################################################################
@@ -1450,6 +1466,7 @@ class TestPieThrottle:
             total_requests=num_reqs_to_do,
             send_interval=send_interval,
             send_intervals=send_intervals,
+            zero_delay_intervals=test_intervals_state,
         )
 
         ################################################################
@@ -1511,6 +1528,7 @@ class TestPieThrottle:
         reqs_per_sec_arg: float,
         bucket_size_arg: float,
         send_interval_mult_arg: float,
+        test_intervals_state: ZeroDelayIntervals,
     ) -> None:
         """Method to start throttle tests.
 
@@ -1520,6 +1538,7 @@ class TestPieThrottle:
             bucket_size_arg: bucket size for the throttle
             send_interval_mult_arg: interval between each send of a
                                       request
+            test_intervals_state: set of zero delay intervals
 
         """
         ################################################################
@@ -1587,6 +1606,7 @@ class TestPieThrottle:
             send_interval=send_interval,
             send_intervals=send_intervals,
             t_throttle=t_throttle,
+            zero_delay_intervals=test_intervals_state,
         )
         ################################################################
         # Invoke the functions
@@ -1638,6 +1658,7 @@ class TestPieThrottle:
         bucket_size_arg: float,
         send_interval_mult_arg: float,
         num_threads_3_arg: int,
+        test_intervals_state: ZeroDelayIntervals,
     ) -> None:
         """Method to start throttle tests.
 
@@ -1649,6 +1670,7 @@ class TestPieThrottle:
             send_interval_mult_arg: interval between each send of a
                                       request
             num_threads_3_arg: number of instances to run
+            test_intervals_state: set of zero delay intervals
 
         """
         ################################################################
@@ -1691,6 +1713,7 @@ class TestPieThrottle:
                 total_requests=total_requests,
                 send_interval=send_interval,
                 send_intervals=send_intervals,
+                zero_delay_intervals=test_intervals_state,
             )
 
             ############################################################
@@ -2173,6 +2196,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         t_throttle: Throttle = None,  # type: ignore[assignment]
         num_threads: int = 0,
         establish_intervals: bool = False,
+        zero_delay_intervals: ZeroDelayIntervals | None = None,
     ) -> None:
         """Initialize the RequestValidator object.
 
@@ -2189,6 +2213,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             establish_intervals: if True, the validate results needs to
                 collect the intervals and store them for the remaining
                 tests to use as baseline intervals
+            zero_delay_intervals: intervlas to use for zero delay paths
 
         """
         self.t_throttle = t_throttle
@@ -2199,6 +2224,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.send_interval = send_interval
         self.send_intervals = send_intervals
         self.establish_intervals = establish_intervals
+        self.zero_delay_intervals = zero_delay_intervals
 
         # Single request item passed to exit. We need this
         # to be able to test an exit without args (i.e., request0)
@@ -2662,12 +2688,13 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ####################################################################
     # process_request_items
     ####################################################################
-    def process_request_items(self, test_state) -> None:
+    def process_request_items(self, test_state: dict[str, dict[str, float]]) -> None:
         """Validate the results for sync leaky bucket."""
         # Calculate the expected times and intervals for each of the
         # expected and actual times.
 
         # set the create_times for the first request.
+        test_state.get("a_value")
         self.request_items[0].create_times.expected_time_ns = self.request_items[
             0
         ].create_times.actual_time_ns

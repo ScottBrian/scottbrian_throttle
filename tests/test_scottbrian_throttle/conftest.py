@@ -10,6 +10,8 @@ details
 # Standard Library
 ########################################################################
 import logging
+from dataclasses import dataclass
+from enum import Enum, auto
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -86,19 +88,57 @@ def thread_exc(
 ########################################################################
 # test_state fixture
 ########################################################################
+class Mode(Enum):
+    """Choose the test mode for sync or async."""
+
+    SYNC = auto()
+    SYNC_CONVERT = auto()
+    ASYNC = auto()
+
+
+@dataclass
+class ZeroIntervalSet:
+    """Interval values for zero delay path values."""
+
+    zero_create_interval: float = 0.0
+    zero_start_interval: float = 0.0
+    zero_throttle_arrival_interval: float = 0.0
+    zero_throttle_send_interval: float = 0.0
+    zero_target_arrival_interval: float = 0.0
+    zero_return_interval: float = 0.0
+
+
+class ZeroDelayIntervals:
+    """Baseline intervals to use for zero delay path values."""
+
+    def __init__(self) -> None:
+        """Initialize the BaseLineIntervals."""
+        self.zero_sync_mode_intervals = ZeroIntervalSet()
+        self.zero_sync_convert_mode_intervals = ZeroIntervalSet()
+        self.zero_async_mode_intervals = ZeroIntervalSet()
+
+
 @pytest.fixture(scope="session")
-def test_state():
-    return {}
+def test_intervals_state() -> ZeroDelayIntervals:
+    """Used to pass the global SharedState to test cases.
+
+    Returns:
+        The set of intervals to use for zero delay path values.
+
+    """
+    return ZeroDelayIntervals()
 
 
 ########################################################################
 # parameter sets
 ########################################################################
 def pytest_addoption(parser: pytest.Parser) -> None:
+    """Used to determine which set of tests is being run."""
     parser.addoption("--all", action="store_true", help="run all combinations")
 
 
-def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:  # ruff: ignore[complex-structure, too-many-branches]
+    """Used to determine which set of args to use."""
     reqs_per_sec_values: tuple[float | int, ...]
     if "reqs_per_sec_arg" in metafunc.fixturenames:
         if metafunc.config.getoption("all"):
