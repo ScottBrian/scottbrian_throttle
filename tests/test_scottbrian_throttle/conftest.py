@@ -96,16 +96,15 @@ class Mode(Enum):
     ASYNC = auto()
 
 
-@dataclass
-class ZeroIntervalSet:
-    """Interval values for zero delay path values."""
+class IntervalPath(Enum):
+    """Choose the zero intervals for the path stage."""
 
-    zero_create_interval: float = 0.0
-    zero_start_interval: float = 0.0
-    zero_throttle_arrival_interval: float = 0.0
-    zero_throttle_send_interval: float = 0.0
-    zero_target_arrival_interval: float = 0.0
-    zero_return_interval: float = 0.0
+    CREATE = auto()
+    START = auto()
+    THROTTLE_ARRIVAL = auto()
+    THROTTLE_SEND = auto()
+    TARGET_ARRIVAL = auto()
+    TARGET_RETURN = auto()
 
 
 class ZeroDelayIntervals:
@@ -113,9 +112,29 @@ class ZeroDelayIntervals:
 
     def __init__(self) -> None:
         """Initialize the BaseLineIntervals."""
-        self.zero_sync_mode_intervals = ZeroIntervalSet()
-        self.zero_sync_convert_mode_intervals = ZeroIntervalSet()
-        self.zero_async_mode_intervals = ZeroIntervalSet()
+        self.zero_path_intervals = {
+            Mode.SYNC:
+                {IntervalPath.CREATE: 0.0,
+                 IntervalPath.START: 0.0,
+                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
+                 IntervalPath.THROTTLE_SEND: 0.0,
+                 IntervalPath.TARGET_ARRIVAL: 0.0,
+                 IntervalPath.TARGET_RETURN: 0.0 },
+            Mode.SYNC_CONVERT:
+                {IntervalPath.CREATE: 0.0,
+                 IntervalPath.START: 0.0,
+                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
+                 IntervalPath.THROTTLE_SEND: 0.0,
+                 IntervalPath.TARGET_ARRIVAL: 0.0,
+                 IntervalPath.TARGET_RETURN: 0.0},
+            Mode.ASYNC:
+                {IntervalPath.CREATE: 0.0,
+                 IntervalPath.START: 0.0,
+                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
+                 IntervalPath.THROTTLE_SEND: 0.0,
+                 IntervalPath.TARGET_ARRIVAL: 0.0,
+                 IntervalPath.TARGET_RETURN: 0.0}
+
 
 
 @pytest.fixture(scope="session")

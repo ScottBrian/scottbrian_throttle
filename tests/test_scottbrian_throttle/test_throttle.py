@@ -43,9 +43,10 @@ from scottbrian_utils.testlib_verifier import verify_lib
 # Local
 ########################################################################
 import scottbrian_throttle
-from .conftest import ZeroDelayIntervals, Mode
 from scottbrian_throttle.throttle import FuncWithThrottleAttr, throttle
 from scottbrian_throttle.throttle_blocks import Throttle
+
+from .conftest import IntervalPath, Mode, ZeroDelayIntervals
 
 ########################################################################
 
@@ -69,14 +70,6 @@ Max_Diff_Threshold_SECS = 0.5
 ########################################################################
 class TestThrottleError(Exception):
     """Base class for exception in this module."""
-
-
-# class Mode(Enum):
-#     """Choose the test mode for sync or async."""
-#
-#     SYNC = auto()
-#     SYNC_CONVERT = auto()
-#     ASYNC = auto()
 
 
 class MethodType(Enum):
@@ -934,10 +927,10 @@ class TestThrottle:
         bucket_size: float,
         send_interval: float,
         request_style: RequestStyle,
+        zero_delay_intervals: ZeroDelayIntervals,
         num_threads: int = 0,
         num_reqs_to_do: int = 8,
         establish_intervals: bool = False,
-        zero_delay_intervals: ZeroDelayIntervals | None = None,
     ) -> None:
         """Create the throttle and validator and start the tests.
 
@@ -2193,10 +2186,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         total_requests: int,
         send_interval: float,
         send_intervals: list[float],
+        zero_delay_intervals: ZeroDelayIntervals,
         t_throttle: Throttle = None,  # type: ignore[assignment]
         num_threads: int = 0,
         establish_intervals: bool = False,
-        zero_delay_intervals: ZeroDelayIntervals | None = None,
     ) -> None:
         """Initialize the RequestValidator object.
 
@@ -2472,19 +2465,41 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.idx = -1
 
     ####################################################################
-    # get_same_thread_next_request_item
+    # get_same_thread_prev_request_item
     ###################################################################
-    def get_same_thread_next_request_item(
+    def get_same_thread_prev_request_item(
         self, request_item: RequestItem
     ) -> RequestItem | None:
         """Get previous request item in same thread.
 
         Args:
-            request_item: the request item whose previous request item is to
-                be obtained
+            request_item: the request item whose previous request item
+                is to be obtained
 
         Returns:
               Request_item if a previous item is found, otherwise None
+        """
+        for idx in range(request_item.arrival_idx - 1, -1, -1):
+            if self.request_items[idx].thread_idx == request_item.thread_idx:
+                return self.request_items[idx]
+
+        return None
+
+    ####################################################################
+    # get_same_thread_next_request_item
+    ###################################################################
+    def get_same_thread_next_request_item(
+        self, request_item: RequestItem
+    ) -> RequestItem | None:
+        """Get next request item in same thread.
+
+        Args:
+            request_item: the request item whose next request item is to
+                be obtained
+
+        Returns:
+              Request_item if a next item is found, otherwise None
+
         """
         for idx in range(request_item.arrival_idx + 1, len(self.request_items)):
             if self.request_items[idx].thread_idx == request_item.thread_idx:
@@ -2688,16 +2703,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ####################################################################
     # process_request_items
     ####################################################################
-    def process_request_items(self, test_state: dict[str, dict[str, float]]) -> None:
+    def process_request_items(self) -> None:
         """Validate the results for sync leaky bucket."""
         # Calculate the expected times and intervals for each of the
         # expected and actual times.
-
-        # set the create_times for the first request.
-        test_state.get("a_value")
-        self.request_items[0].create_times.expected_time_ns = self.request_items[
-            0
-        ].create_times.actual_time_ns
 
         # set the start_times values for the first request
 
@@ -2706,30 +2715,34 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # set the target_arrival_times values for the first request
         # set the return_times values for the first request
 
-        self.request_items[
-            0
-        ].target_arrival_times.expected_time_ns = self.request_items[
-            0
-        ].throttle_arrival_times.actual_time_ns
-
-        self.request_items[0].actual_throttle_delay_ns = (
-            self.request_items[0].target_arrival_times.actual_time_ns
-            - self.request_items[0].throttle_arrival_times.actual_time_ns
-        )
         amount_in_bucket_ns = self.target_interval_ns  # init with 1st
         max_bucket_amount_ns = self.bucket_size * self.target_interval_ns
         for idx, request_item in enumerate(self.request_items):
-            prev_request_item = request_item
-            if idx == 0:  # special case for first request
+            prev_request_item = self.get_same_thread_prev_request_item(request_item)
+            if prev_request_item:  # if previous item was found
+                request_item.create_times.expected_time_ns = (
+                    prev_request_item.return_times.actual_time_ns
+                    + self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+                        IntervalPath.CREATE
+                    ]
+                )
+            else:
                 request_item.create_times.expected_time_ns = (
                     request_item.create_times.actual_time_ns
                 )
-            else:
-                prev_request_item = self.request_items[idx - 1]
-                request_item.create_times.expected_time_ns = (
-                    prev_request_item.return_times.actual_time_ns
-                    + test_state["mean_create_interval"]
-                )
+
+            request_item.start_times.expected_time_ns = (
+                request_item.create_times.actual_time_ns
+                + request_item.pause_delay_ns
+                + self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+                    IntervalPath.START
+                ]
+            )
+
+            request_item.start_times.expected_interval_ns = (
+                request_item.start_times.expected_time_ns
+                - request_item.create_times.actual_time_ns
+            )
 
             interval_ns = self.request_items[
                 idx
