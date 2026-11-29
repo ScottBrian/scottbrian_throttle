@@ -117,6 +117,18 @@ class ExpectedAndActualTimes:
     interval_diff_ns: float = 0.0
     interval_diff_pct: float = 0.0
 
+    def set_values(
+        self, expected_interval_ns: float, other_item: ExpectedAndActualTimes
+    ):
+        self.expected_interval_ns = expected_interval_ns
+        self.expected_time_ns = other_item.actual_time_ns + expected_interval_ns
+
+        self.interval_diff_ns = self.actual_interval_ns - self.expected_interval_ns
+        if self.expected_interval_ns > 0:
+            self.interval_diff_pct = (
+                self.actual_interval_ns / self.expected_interval_ns
+            ) * 100
+
 
 ########################################################################
 # RequestItem data class used to track requests
@@ -172,7 +184,9 @@ class RequestItem:
 
     # request return time is when the target has finished and returns to
     # the caller. The time includes a target delay, if one.
-    return_times: ExpectedAndActualTimes = field(default_factory=ExpectedAndActualTimes)
+    target_return_times: ExpectedAndActualTimes = field(
+        default_factory=ExpectedAndActualTimes
+    )
 
     expected_request_interval_ns: float = 0.0
 
@@ -235,24 +249,23 @@ class TestThrottleCorrectSource:
     # test_unique_ts_correct_source
     ####################################################################
     @staticmethod
-    def test_throttle_correct_source(metafunc: pytest.Metafunc) -> None:
+    def test_throttle_correct_source() -> None:
         """Test unique_ts correct source."""
         print("TESTING FROM PATH:", scottbrian_throttle.__file__)
-        if metafunc.config.getoption("all"):
-            exp_path = (
-                "PycharmProjects\\scottbrian_throttle\\dist\\unpacked"
-                "\\scottbrian_throttle"
-            )
-            if scottbrian_throttle.__file__ is not None:
-                assert exp_path in scottbrian_throttle.__file__
 
-            testlib_path = verify_lib(
-                obj_to_check=Throttle,
-                str_to_check="PycharmProjects/scottbrian_throttle/dist"
-                "/unpacked/scottbrian_throttle",
-            )
-            logger.debug(f"{testlib_path=}")
-            assert testlib_path.endswith("throttle_blocks.py")
+        exp_path = (
+            "PycharmProjects\\scottbrian_throttle\\dist\\unpacked\\scottbrian_throttle"
+        )
+        if scottbrian_throttle.__file__ is not None:
+            assert exp_path in scottbrian_throttle.__file__
+
+        testlib_path = verify_lib(
+            obj_to_check=Throttle,
+            str_to_check="PycharmProjects/scottbrian_throttle/dist"
+            "/unpacked/scottbrian_throttle",
+        )
+        logger.debug(f"{testlib_path=}")
+        assert testlib_path.endswith("throttle_blocks.py")
 
 
 ########################################################################
@@ -790,7 +803,6 @@ class TestThrottle:
 
         """
         gc.disable()
-        test_state.get("a_value", None)
         send_interval = 0.0
         self.throttle_router(
             reqs_per_sec=1,
@@ -1119,7 +1131,7 @@ class TestThrottle:
             else:
                 rc = asyncio.run(eval(call_args))  # ruff: ignore[suspicious-eval-usage]
 
-            request_item.return_times.actual_time_ns = perf_counter_ns()
+            request_item.target_return_times.actual_time_ns = perf_counter_ns()
             exp_rc = idx
             assert rc == exp_rc
 
@@ -1165,7 +1177,7 @@ class TestThrottle:
                 request_item=request_item,
             )
 
-            request_item.return_times.actual_time_ns = perf_counter_ns()
+            request_item.target_return_times.actual_time_ns = perf_counter_ns()
 
     ####################################################################
     # async_make_multi_reqs
@@ -1214,7 +1226,7 @@ class TestThrottle:
                     request_item=request_item,
                 )
 
-            request_item.return_times.actual_time_ns = perf_counter_ns()
+            request_item.target_return_times.actual_time_ns = perf_counter_ns()
 
 
 ########################################################################
@@ -1505,7 +1517,7 @@ class TestPieThrottle:
             else:
                 rc = asyncio.run(eval(call_args))  # ruff: ignore[suspicious-eval-usage]
 
-            request_item.return_times.actual_time_ns = perf_counter_ns()
+            request_item.target_return_times.actual_time_ns = perf_counter_ns()
             assert rc == eval(req_style_map[request_style_arg][2])  # ruff: ignore[suspicious-eval-usage]
 
         request_validator.validate_series()  # validate for the series
@@ -1631,7 +1643,7 @@ class TestPieThrottle:
             else:
                 rc = asyncio.run(async_f0())
 
-            request_item.return_times.actual_time_ns = perf_counter_ns()
+            request_item.target_return_times.actual_time_ns = perf_counter_ns()
             assert rc == 0
 
         request_validator.validate_series()  # validate for the series
@@ -1845,7 +1857,9 @@ class TestPieThrottle:
                             rc = self.s0()
                         else:
                             rc = self.cm0()
-                        ml_request_item.return_times.actual_time_ns = perf_counter_ns()
+                        ml_request_item.target_return_times.actual_time_ns = (
+                            perf_counter_ns()
+                        )
                         assert rc == 0
 
             ################################################################
@@ -1882,7 +1896,9 @@ class TestPieThrottle:
                     else:
                         rc = await type(self).async_cm0()
 
-                    ml_request_item.return_times.actual_time_ns = perf_counter_ns()
+                    ml_request_item.target_return_times.actual_time_ns = (
+                        perf_counter_ns()
+                    )
                     assert rc == 0
 
         ################################################################
@@ -2418,14 +2434,16 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         total_expected_delay_sec = total_series_expected_interval_ns * NS_2_SECS
         print(f"{total_expected_delay_sec=:0.6f}")
         total_series_actual_interval_ns = (
-            self.request_items[-1].return_times.actual_time_ns
+            self.request_items[-1].target_return_times.actual_time_ns
             - self.request_items[0].create_times.actual_time_ns
         )
         total_actual_delay_sec = total_series_actual_interval_ns * NS_2_SECS
         print(f"{total_actual_delay_sec=:0.6f}")
-        ratio_total_act_vs_exp_delay = (
-            total_series_actual_interval_ns / total_series_expected_interval_ns
-        )
+        ratio_total_act_vs_exp_delay = 0.0
+        if total_series_expected_interval_ns != 0:
+            ratio_total_act_vs_exp_delay = (
+                total_series_actual_interval_ns / total_series_expected_interval_ns
+            )
         print(f"{ratio_total_act_vs_exp_delay=:0.6f}")
 
         max_diffs: MaxDiffs = self.display_request_intervals()
@@ -2545,11 +2563,11 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             # account for delay waiting behind lock for previous request
             if (
                 prev_request_item is not None
-                and prev_request_item.return_times.actual_time_ns
+                and prev_request_item.target_return_times.actual_time_ns
                 > request_item.start_times.actual_time_ns
             ):
                 exp_arrival_interval_sec: float = (
-                    prev_request_item.return_times.actual_time_ns
+                    prev_request_item.target_return_times.actual_time_ns
                     - request_item.start_times.actual_time_ns
                 ) * NS_2_SECS
             else:
@@ -2583,13 +2601,13 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 - request_item.throttle_arrival_times.actual_time_ns
             ) * NS_2_SECS
             act_return_interval_sec: float = (
-                request_item.return_times.actual_time_ns
+                request_item.target_return_times.actual_time_ns
                 - request_item.throttle_send_times.actual_time_ns
             ) * NS_2_SECS
             if next_request_item is not None:
                 act_next_create_interval_sec = (
                     next_request_item.create_times.actual_time_ns
-                    - request_item.return_times.actual_time_ns
+                    - request_item.target_return_times.actual_time_ns
                 ) * NS_2_SECS
             else:
                 act_next_create_interval_sec = 0.0
@@ -2713,48 +2731,72 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # set the throttle_arrival_times values for the first request
         # set the throttle_send_times values for the first request
         # set the target_arrival_times values for the first request
-        # set the return_times values for the first request
+        # set the target_return_times values for the first request
 
-        amount_in_bucket_ns = self.target_interval_ns  # init with 1st
+        amount_in_bucket_ns = 0.0  # self.target_interval_ns  # init with 1st
         max_bucket_amount_ns = self.bucket_size * self.target_interval_ns
         for idx, request_item in enumerate(self.request_items):
+            ############################################################
+            # Create
+            ############################################################
             prev_request_item = self.get_same_thread_prev_request_item(request_item)
             if prev_request_item:  # if previous item was found
-                request_item.create_times.expected_time_ns = (
-                    prev_request_item.return_times.actual_time_ns
-                    + self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
-                        IntervalPath.CREATE
-                    ]
+                request_item.create_times.set_values(
+                    expected_interval_ns=self.zero_delay_intervals.zero_path_intervals[
+                        self.throttle_mode
+                    ][IntervalPath.CREATE],
+                    other_item=prev_request_item.target_return_times,
                 )
             else:
-                request_item.create_times.expected_time_ns = (
-                    request_item.create_times.actual_time_ns
+                request_item.create_times.set_values(
+                    expected_interval_ns=0.0, other_item=request_item.create_times
                 )
 
-            request_item.start_times.expected_time_ns = (
-                request_item.create_times.actual_time_ns
-                + request_item.pause_delay_ns
+            ############################################################
+            # Start
+            ############################################################
+            request_item.start_times.set_values(
+                expected_interval_ns=request_item.pause_delay_ns
                 + self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
                     IntervalPath.START
-                ]
+                ],
+                other_item=request_item.create_times,
             )
 
-            request_item.start_times.expected_interval_ns = (
-                request_item.start_times.expected_time_ns
-                - request_item.create_times.actual_time_ns
+            ############################################################
+            # Throttle Arrival
+            ############################################################
+            if idx > 0:
+                request_item.lock_delay_ns = max(
+                    0,
+                    self.request_items[idx - 1].target_return_times.actual_time_ns
+                    - request_item.start_times.actual_time_ns,
+                )
+            request_item.throttle_arrival_times.set_values(
+                expected_interval_ns=request_item.lock_delay_ns
+                + self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+                    IntervalPath.THROTTLE_ARRIVAL
+                ],
+                other_item=request_item.start_times,
             )
 
-            interval_ns = self.request_items[
-                idx
-            ].throttle_arrival_times.actual_time_ns - (
-                self.request_items[idx - 1].throttle_arrival_times.actual_time_ns
-            )
+            ############################################################
+            # Throttle Send
+            ############################################################
+            if idx > 0:
+                interval_ns = self.request_items[
+                    idx
+                ].throttle_arrival_times.actual_time_ns - (
+                    self.request_items[idx - 1].throttle_arrival_times.actual_time_ns
+                )
+            else:
+                interval_ns = 0.0
+
             amount_in_bucket_ns = max(0, amount_in_bucket_ns - interval_ns)
 
             if max_bucket_amount_ns - amount_in_bucket_ns < self.target_interval_ns:
-                self.request_items[idx].expected_throttle_delay_ns = (
-                    amount_in_bucket_ns
-                    - (max_bucket_amount_ns - self.target_interval_ns)
+                request_item.expected_throttle_delay_ns = amount_in_bucket_ns - (
+                    max_bucket_amount_ns - self.target_interval_ns
                 )
 
                 # We are calculating the interval from throttle arrival
@@ -2768,56 +2810,41 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 # for using the throttle to throttle delay.
                 amount_in_bucket_ns += self.target_interval_ns
             else:  # there is room in the bucket
-                self.request_items[idx].expected_throttle_delay_ns = 0
+                request_item.expected_throttle_delay_ns = 0
                 amount_in_bucket_ns += self.target_interval_ns
 
-            self.request_items[idx].expected_request_interval_ns = (
-                self.request_items[idx].start_times.expected_interval_ns
-                + self.request_items[idx].expected_throttle_delay_ns
-                + self.request_items[idx].target_delay_time_ns
+            request_item.expected_request_interval_ns = (
+                request_item.start_times.expected_interval_ns
+                + request_item.expected_throttle_delay_ns
+                + request_item.target_delay_time_ns
             )
 
-            self.request_items[idx].create_times.expected_time_ns = (
-                self.request_items[idx - 1].create_times.expected_time_ns
-                + self.request_items[idx - 1].start_times.expected_interval_ns
-                + self.request_items[idx - 1].expected_throttle_delay_ns
+            request_item.throttle_send_times.set_values(
+                expected_interval_ns=request_item.expected_throttle_delay_ns
+                + self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+                    IntervalPath.THROTTLE_SEND
+                ],
+                other_item=request_item.throttle_arrival_times,
             )
 
-            self.request_items[idx].create_times.expected_interval_ns = (
-                self.request_items[idx].create_times.expected_time_ns
-                - self.request_items[idx - 1].create_times.expected_time_ns
+            ############################################################
+            # Target Arrival
+            ############################################################
+            request_item.target_arrival_times.set_values(
+                expected_interval_ns=self.zero_delay_intervals.zero_path_intervals[
+                    self.throttle_mode
+                ][IntervalPath.TARGET_ARRIVAL],
+                other_item=request_item.throttle_send_times,
             )
 
-            self.request_items[idx].create_times.actual_interval_ns = (
-                self.request_items[idx].create_times.actual_time_ns
-                - self.request_items[idx - 1].create_times.actual_time_ns
-            )
-
-            self.request_items[idx].create_times.interval_diff_ns = (
-                self.request_items[idx].create_times.actual_interval_ns
-                - self.request_items[idx].create_times.expected_interval_ns
-            )
-
-            exp_create_interval_ns = self.request_items[
-                idx
-            ].create_times.expected_interval_ns
-            if exp_create_interval_ns == 0:
-                self.request_items[
-                    idx
-                ].create_times.interval_diff_pct = 99  # avoid dev by zero
-            else:
-                self.request_items[idx].create_times.interval_diff_pct = (
-                    self.request_items[idx].create_times.interval_diff_ns
-                    / exp_create_interval_ns
-                ) * 100
-
-            self.request_items[idx].target_arrival_times.expected_time_ns = (
-                self.request_items[idx].throttle_arrival_times.actual_time_ns
-                + self.request_items[idx].expected_throttle_delay_ns
-            )
-            self.request_items[idx].actual_throttle_delay_ns = (
-                self.request_items[idx].target_arrival_times.actual_time_ns
-                - self.request_items[idx].throttle_arrival_times.actual_time_ns
+            ############################################################
+            # Target Return
+            ############################################################
+            request_item.target_return_times.set_values(
+                expected_interval_ns=self.zero_delay_intervals.zero_path_intervals[
+                    self.throttle_mode
+                ][IntervalPath.TARGET_RETURN],
+                other_item=request_item.target_arrival_times,
             )
 
             tolerance_ratio = 0.02
@@ -2830,12 +2857,12 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 < tolerance_ratio
             )
 
-            self.cumulative_expected_throttle_delay_ns += self.request_items[
-                idx
-            ].expected_throttle_delay_ns
-            self.cumulative_actual_throttle_delay_ns += self.request_items[
-                idx
-            ].actual_throttle_delay_ns
+            self.cumulative_expected_throttle_delay_ns += (
+                request_item.expected_throttle_delay_ns
+            )
+            self.cumulative_actual_throttle_delay_ns += (
+                request_item.actual_throttle_delay_ns
+            )
 
     ####################################################################
     # request0c

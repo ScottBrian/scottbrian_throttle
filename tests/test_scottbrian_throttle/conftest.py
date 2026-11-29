@@ -113,28 +113,31 @@ class ZeroDelayIntervals:
     def __init__(self) -> None:
         """Initialize the BaseLineIntervals."""
         self.zero_path_intervals = {
-            Mode.SYNC:
-                {IntervalPath.CREATE: 0.0,
-                 IntervalPath.START: 0.0,
-                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
-                 IntervalPath.THROTTLE_SEND: 0.0,
-                 IntervalPath.TARGET_ARRIVAL: 0.0,
-                 IntervalPath.TARGET_RETURN: 0.0 },
-            Mode.SYNC_CONVERT:
-                {IntervalPath.CREATE: 0.0,
-                 IntervalPath.START: 0.0,
-                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
-                 IntervalPath.THROTTLE_SEND: 0.0,
-                 IntervalPath.TARGET_ARRIVAL: 0.0,
-                 IntervalPath.TARGET_RETURN: 0.0},
-            Mode.ASYNC:
-                {IntervalPath.CREATE: 0.0,
-                 IntervalPath.START: 0.0,
-                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
-                 IntervalPath.THROTTLE_SEND: 0.0,
-                 IntervalPath.TARGET_ARRIVAL: 0.0,
-                 IntervalPath.TARGET_RETURN: 0.0}
-
+            Mode.SYNC: {
+                IntervalPath.CREATE: 0.0,
+                IntervalPath.START: 0.0,
+                IntervalPath.THROTTLE_ARRIVAL: 0.0,
+                IntervalPath.THROTTLE_SEND: 0.0,
+                IntervalPath.TARGET_ARRIVAL: 0.0,
+                IntervalPath.TARGET_RETURN: 0.0,
+            },
+            Mode.SYNC_CONVERT: {
+                IntervalPath.CREATE: 0.0,
+                IntervalPath.START: 0.0,
+                IntervalPath.THROTTLE_ARRIVAL: 0.0,
+                IntervalPath.THROTTLE_SEND: 0.0,
+                IntervalPath.TARGET_ARRIVAL: 0.0,
+                IntervalPath.TARGET_RETURN: 0.0,
+            },
+            Mode.ASYNC: {
+                IntervalPath.CREATE: 0.0,
+                IntervalPath.START: 0.0,
+                IntervalPath.THROTTLE_ARRIVAL: 0.0,
+                IntervalPath.THROTTLE_SEND: 0.0,
+                IntervalPath.TARGET_ARRIVAL: 0.0,
+                IntervalPath.TARGET_RETURN: 0.0,
+            },
+        }
 
 
 @pytest.fixture(scope="session")
