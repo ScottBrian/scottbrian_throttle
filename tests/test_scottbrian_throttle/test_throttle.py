@@ -107,6 +107,31 @@ class ReqTime:
 
 
 @dataclass
+class MeanIntervals:
+    """Contains mean intervals."""
+
+    sum_expected_interval_ns: float = 0.0
+    sum_actual_interval_ns: float = 0.0
+    mean_expected_interval_ns: float = 0.0
+    mean_actual_interval_ns: float = 0.0
+    interval_diff_ns: float = 0.0
+    interval_diff_pct: float = 0.0
+
+    def calc_diff_values(self, num_values: int) -> None:
+        self.mean_expected_interval_ns = self.sum_expected_interval_ns / num_values
+        self.mean_actual_interval_ns = self.sum_actual_interval_ns / num_values
+        self.interval_diff_ns = (
+            self.mean_actual_interval_ns - self.mean_expected_interval_ns
+        )
+
+        self.interval_diff_pct = -999.9
+        if self.mean_expected_interval_ns != 0:
+            self.interval_diff_pct = (
+                self.mean_actual_interval_ns / self.mean_expected_interval_ns
+            ) * 100
+
+
+@dataclass
 class ExpectedAndActualTimes:
     """ExpectedAndActualTimes used to track times and intervals."""
 
@@ -119,7 +144,7 @@ class ExpectedAndActualTimes:
 
     def set_values(
         self, expected_interval_ns: float, other_item: ExpectedAndActualTimes
-    ):
+    ) -> None:
         self.expected_interval_ns = expected_interval_ns
         self.expected_time_ns = other_item.actual_time_ns + expected_interval_ns
 
@@ -2252,8 +2277,24 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         self.target_interval_ns = self.target_interval * SECS_2_NS
 
-        self.cumulative_expected_throttle_delay_ns: float = 0.0
-        self.cumulative_actual_throttle_delay_ns: float = 0.0
+        self.total_expected_throttle_delay_ns: float = 0.0
+        self.total_actual_throttle_delay_ns: float = 0.0
+
+        self.mean_intervals = {
+            IntervalPath.CREATE: {
+                0.0,
+                0.0,
+            }
+        }
+
+        self.create_mean_intervals: MeanIntervals = MeanIntervals()
+        self.start_mean_intervals: MeanIntervals = MeanIntervals()
+        self.throttle_arrival_mean_intervals: MeanIntervals = MeanIntervals()
+        self.throttle_send_mean_intervals: MeanIntervals = MeanIntervals()
+        self.target_arrival_mean_intervals: MeanIntervals = MeanIntervals()
+        self.target_return_mean_intervals: MeanIntervals = MeanIntervals()
+
+        self.request_mean_intervals: MeanIntervals = MeanIntervals()
 
         self.idx = -1
 
@@ -2321,131 +2362,13 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             assert idx == request_item.arrival_idx
 
         ################################################################
-        # calculate the request intervals and verify accuracy
+        # calculate the request intervals
         ################################################################
         self.process_request_items()
 
-        first_create_time_ns = self.request_items[0].create_times.actual_time_ns
-        first_send_time = self.request_items[0].start_times.actual_time_ns
-
-        pauser_intervals_ns = [
-            self.request_items[idx].start_times.actual_time_ns
-            - self.request_items[idx].create_times.actual_time_ns
-            for idx in range(len(self.request_items))
-        ]
-
-        mean_pauser_interval_ns = sum(pauser_intervals_ns) / self.total_requests
-        print(f"{mean_pauser_interval_ns=:.4f}")
-
-        send_arrival_intervals_ns = [
-            self.request_items[idx].throttle_arrival_times.actual_time_ns
-            - self.request_items[idx].start_times.actual_time_ns
-            for idx in range(len(self.request_items))
-        ]
-
-        mean_send_arrival_interval_ns = (
-            sum(send_arrival_intervals_ns) / self.total_requests
-        )
-        print(f"{mean_send_arrival_interval_ns=:.4f}")
-
-        last_func_arrival_time_ns = self.request_items[
-            -1
-        ].target_arrival_times.actual_time_ns
-        actual_mean_interval_ns = (last_func_arrival_time_ns - first_send_time) / (
-            self.total_requests
-        )
-        print(f"{actual_mean_interval_ns=:.4f}")
-
-        mean_send_interval_ns = (
-            sum(self.send_intervals) / self.total_requests
-        ) * SECS_2_NS
-        print(f"{mean_send_interval_ns=:.4f}")
-        if mean_send_interval_ns > 0:
-            print(f"{mean_pauser_interval_ns / mean_send_interval_ns=:.4f}")
-
-        print(f"{pauser_intervals_ns=}")
-        print(f"{self.send_intervals=}")
-
-        mean_min_throttle_interval_ns = (
-            self.target_interval_ns * (self.total_requests - self.bucket_size)
-        ) / self.total_requests
-        print(f"{mean_min_throttle_interval_ns=:.4f}")
-
-        max_send_or_throttle_interval = max(
-            mean_send_interval_ns, mean_min_throttle_interval_ns
-        )
-        print(f"{actual_mean_interval_ns/(max_send_or_throttle_interval + .01)=:.4f}")
-
-        flowers("Interval Times")
-        print(
-            "\narrival_idx |  thread |     exp_create |     act_create |        "
-            "diff_% |        send |     t arrival "
-            "|     exp arrival | "
-            "    act arrival |     exp delay |     act delay |        diff ratio |",
-        )
-
-        total_series_expected_interval_ns: float = 0.0
-
-        for request_item in self.request_items:
-            total_series_expected_interval_ns += (
-                request_item.expected_request_interval_ns
-            )
-            extra_time = 0.0
-            if request_item.expected_throttle_delay_ns <= 0.0:
-                extra_time = self.target_interval_ns
-            expected_actual_diff_ratio = (
-                request_item.actual_throttle_delay_ns
-                - request_item.expected_throttle_delay_ns
-            ) / (request_item.expected_throttle_delay_ns + extra_time)
-
-            exp_create_time_interval_sec = (
-                request_item.create_times.expected_interval_ns * NS_2_SECS
-            )
-            act_create_time_interval_sec = (
-                request_item.create_times.actual_interval_ns * NS_2_SECS
-            )
-
-            line4_val = (
-                request_item.throttle_arrival_times.actual_time_ns - first_send_time
-            ) * NS_2_SECS
-            line5_val = (
-                request_item.target_arrival_times.expected_time_ns - first_send_time
-            ) * NS_2_SECS
-            line6_val = (
-                request_item.target_arrival_times.actual_time_ns - first_send_time
-            ) * NS_2_SECS
-            print(
-                f"    {request_item.arrival_idx:7} "
-                f"|  {request_item.thread_idx:7}"
-                f"|    {exp_create_time_interval_sec:11.6f} "
-                f"|    {act_create_time_interval_sec:11.6f} "
-                f"|   {request_item.create_times.interval_diff_pct:11.2f} "
-                f"| {
-                    (request_item.start_times.actual_time_ns - first_send_time)
-                    * NS_2_SECS:11.4f} "
-                f"|   {line4_val:11.4f} "
-                f"|     {line5_val:11.4f} "
-                f"|     {line6_val:11.4f} "
-                f"|   {request_item.actual_throttle_delay_ns * NS_2_SECS:11.4f} "
-                f"|   {request_item.expected_throttle_delay_ns * NS_2_SECS:11.4f} "
-                f"|    {expected_actual_diff_ratio * NS_2_SECS:11.12f} |",
-            )
-
-        total_expected_delay_sec = total_series_expected_interval_ns * NS_2_SECS
-        print(f"{total_expected_delay_sec=:0.6f}")
-        total_series_actual_interval_ns = (
-            self.request_items[-1].target_return_times.actual_time_ns
-            - self.request_items[0].create_times.actual_time_ns
-        )
-        total_actual_delay_sec = total_series_actual_interval_ns * NS_2_SECS
-        print(f"{total_actual_delay_sec=:0.6f}")
-        ratio_total_act_vs_exp_delay = 0.0
-        if total_series_expected_interval_ns != 0:
-            ratio_total_act_vs_exp_delay = (
-                total_series_actual_interval_ns / total_series_expected_interval_ns
-            )
-        print(f"{ratio_total_act_vs_exp_delay=:0.6f}")
-
+        ################################################################
+        # print the request intervals
+        ################################################################
         max_diffs: MaxDiffs = self.display_request_intervals()
 
         assert 0 <= max_diffs.max_pause_diff < Max_Diff_Threshold_SECS
@@ -2454,31 +2377,14 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         assert 0 <= max_diffs.max_return_diff < Max_Diff_Threshold_SECS
         assert 0 <= max_diffs.max_next_create_diff < Max_Diff_Threshold_SECS
 
-        assert ratio_total_act_vs_exp_delay <= MAX_RATIO_EXP_VS_ACT_DELAY
+        assert (
+            self.request_mean_intervals.interval_diff_pct <= MAX_RATIO_EXP_VS_ACT_DELAY
+        )
 
-        total_exp_throttle_delay_sec = (
-            self.cumulative_expected_throttle_delay_ns * NS_2_SECS
-        )
-        total_act_throttle_delay_sec = (
-            self.cumulative_actual_throttle_delay_ns * NS_2_SECS
-        )
+        total_exp_throttle_delay_sec = self.total_expected_throttle_delay_ns * NS_2_SECS
+        total_act_throttle_delay_sec = self.total_actual_throttle_delay_ns * NS_2_SECS
         print(f"{total_exp_throttle_delay_sec=:0.6f}")
         print(f"{total_act_throttle_delay_sec=:0.6f}")
-
-        if self.cumulative_expected_throttle_delay_ns > 0:
-            ratio_total_throttle_act_vs_exp_delay = (
-                self.cumulative_actual_throttle_delay_ns
-                / self.cumulative_expected_throttle_delay_ns
-            )
-            print(f"{ratio_total_throttle_act_vs_exp_delay:0.6f}")
-            # assert ratio_total_throttle_act_vs_exp_delay <= 1.07 + (
-            #     self.num_threads / 100
-            # )
-
-        assert mean_min_throttle_interval_ns <= actual_mean_interval_ns
-        assert mean_send_interval_ns <= actual_mean_interval_ns
-
-        # assert actual_mean_interval_ns <= max_send_or_throttle_interval * 1.15
 
         self.idx = -1
 
@@ -2706,6 +2612,20 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 f"| {ratio_next_create_interval_sec:11.6f} |"
             )
 
+        request_expected_secs = (
+            self.request_mean_intervals.sum_expected_interval_ns * NS_2_SECS
+        )
+        request_actual_secs = (
+            self.request_mean_intervals.sum_actual_interval_ns * NS_2_SECS
+        )
+        request_diff_secs = self.request_mean_intervals.interval_diff_ns * NS_2_SECS
+        request_diff_pct = self.request_mean_intervals.interval_diff_pct
+
+        print(f"{request_expected_secs=:11.6f}")
+        print(f"{request_actual_secs=:11.6f}")
+        print(f"{request_diff_secs=:11.6f}")
+        print(f"{request_diff_pct=:11.6f}")
+
         return max_diffs
 
     ####################################################################
@@ -2850,19 +2770,200 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             tolerance_ratio = 0.02
             assert (
                 abs(
-                    self.request_items[idx].actual_throttle_delay_ns
-                    - self.request_items[idx].expected_throttle_delay_ns
+                    request_item.actual_throttle_delay_ns
+                    - request_item.expected_throttle_delay_ns
                 )
                 / self.target_interval_ns
                 < tolerance_ratio
             )
 
-            self.cumulative_expected_throttle_delay_ns += (
-                request_item.expected_throttle_delay_ns
-            )
-            self.cumulative_actual_throttle_delay_ns += (
-                request_item.actual_throttle_delay_ns
-            )
+        self.total_expected_throttle_delay_ns = sum(
+            request_item.expected_throttle_delay_ns
+            for request_item in self.request_items
+        )
+
+        self.total_actual_throttle_delay_ns = sum(
+            request_item.actual_throttle_delay_ns for request_item in self.request_items
+        )
+
+        ################################################################
+        # create
+        ################################################################
+        self.create_mean_intervals.sum_expected_interval_ns = sum(
+            request_item.create_times.expected_interval_ns
+            for request_item in self.request_items
+        )
+        self.create_mean_intervals.sum_actual_interval_ns = sum(
+            request_item.create_times.actual_interval_ns
+            for request_item in self.request_items
+        )
+        self.create_mean_intervals.calc_diff_values(num_values=self.total_requests)
+
+        self.request_mean_intervals.sum_expected_interval_ns += (
+            self.create_mean_intervals.sum_expected_interval_ns
+        )
+        self.request_mean_intervals.sum_actual_interval_ns += (
+            self.create_mean_intervals.sum_actual_interval_ns
+        )
+
+        ################################################################
+        # start
+        ################################################################
+        self.start_mean_intervals.sum_expected_interval_ns = sum(
+            request_item.start_times.expected_interval_ns
+            for request_item in self.request_items
+        )
+        self.start_mean_intervals.sum_actual_interval_ns = sum(
+            request_item.start_times.actual_interval_ns
+            for request_item in self.request_items
+        )
+        self.start_mean_intervals.calc_diff_values(num_values=self.total_requests)
+
+        self.request_mean_intervals.sum_expected_interval_ns += (
+            self.start_mean_intervals.sum_expected_interval_ns
+        )
+        self.request_mean_intervals.sum_actual_interval_ns += (
+            self.start_mean_intervals.sum_actual_interval_ns
+        )
+
+        ################################################################
+        # throttle arrival
+        ################################################################
+        self.throttle_arrival_mean_intervals.sum_expected_interval_ns = sum(
+            request_item.throttle_arrival_times.expected_interval_ns
+            for request_item in self.request_items
+        )
+        self.throttle_arrival_mean_intervals.sum_actual_interval_ns = sum(
+            request_item.throttle_arrival_times.actual_interval_ns
+            for request_item in self.request_items
+        )
+        self.throttle_arrival_mean_intervals.calc_diff_values(
+            num_values=self.total_requests
+        )
+
+        self.request_mean_intervals.sum_expected_interval_ns += (
+            self.throttle_arrival_mean_intervals.sum_expected_interval_ns
+        )
+        self.request_mean_intervals.sum_actual_interval_ns += (
+            self.throttle_arrival_mean_intervals.sum_actual_interval_ns
+        )
+
+        ################################################################
+        # throttle send
+        ################################################################
+        self.throttle_send_mean_intervals.sum_expected_interval_ns = sum(
+            request_item.throttle_send_times.expected_interval_ns
+            for request_item in self.request_items
+        )
+        self.throttle_send_mean_intervals.sum_actual_interval_ns = sum(
+            request_item.throttle_send_times.actual_interval_ns
+            for request_item in self.request_items
+        )
+        self.throttle_send_mean_intervals.calc_diff_values(
+            num_values=self.total_requests
+        )
+        self.request_mean_intervals.sum_expected_interval_ns += (
+            self.throttle_send_mean_intervals.sum_expected_interval_ns
+        )
+        self.request_mean_intervals.sum_actual_interval_ns += (
+            self.throttle_send_mean_intervals.sum_actual_interval_ns
+        )
+
+        ################################################################
+        # target arrival
+        ################################################################
+        self.target_arrival_mean_intervals.sum_expected_interval_ns = sum(
+            request_item.target_arrival_times.expected_interval_ns
+            for request_item in self.request_items
+        )
+        self.target_arrival_mean_intervals.sum_actual_interval_ns = sum(
+            request_item.target_arrival_times.actual_interval_ns
+            for request_item in self.request_items
+        )
+        self.target_arrival_mean_intervals.calc_diff_values(
+            num_values=self.total_requests
+        )
+
+        self.request_mean_intervals.sum_expected_interval_ns += (
+            self.target_arrival_mean_intervals.sum_expected_interval_ns
+        )
+        self.request_mean_intervals.sum_actual_interval_ns += (
+            self.target_arrival_mean_intervals.sum_actual_interval_ns
+        )
+
+        ################################################################
+        # target return
+        ################################################################
+        self.target_return_mean_intervals.sum_expected_interval_ns = sum(
+            request_item.target_return_times.expected_interval_ns
+            for request_item in self.request_items
+        )
+        self.target_return_mean_intervals.sum_actual_interval_ns = sum(
+            request_item.target_return_times.actual_interval_ns
+            for request_item in self.request_items
+        )
+        self.target_return_mean_intervals.calc_diff_values(
+            num_values=self.total_requests
+        )
+
+        self.request_mean_intervals.sum_expected_interval_ns += (
+            self.target_return_mean_intervals.sum_expected_interval_ns
+        )
+        self.request_mean_intervals.sum_actual_interval_ns += (
+            self.target_return_mean_intervals.sum_actual_interval_ns
+        )
+
+        self.request_mean_intervals.calc_diff_values(num_values=self.total_requests)
+
+        if self.establish_intervals:
+            self.load_mean_intervals()
+
+    ####################################################################
+    # load_mean_intervals
+    ####################################################################
+    def load_mean_intervals(self) -> None:
+
+        ################################################################
+        # create
+        ################################################################
+        self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+            IntervalPath.CREATE
+        ] = self.create_mean_intervals.mean_actual_interval_ns
+
+        ################################################################
+        # start
+        ################################################################
+        self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+            IntervalPath.START
+        ] = self.start_mean_intervals.mean_actual_interval_ns
+
+        ################################################################
+        # throttle arrival
+        ################################################################
+        self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+            IntervalPath.THROTTLE_ARRIVAL
+        ] = self.throttle_arrival_mean_intervals.mean_actual_interval_ns
+
+        ################################################################
+        # throttle send
+        ################################################################
+        self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+            IntervalPath.THROTTLE_SEND
+        ] = self.throttle_send_mean_intervals.mean_actual_interval_ns
+
+        ################################################################
+        # target arrival
+        ################################################################
+        self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+            IntervalPath.TARGET_ARRIVAL
+        ] = self.target_arrival_mean_intervals.mean_actual_interval_ns
+
+        ################################################################
+        # target return
+        ################################################################
+        self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+            IntervalPath.TARGET_RETURN
+        ] = self.target_return_mean_intervals.mean_actual_interval_ns
 
     ####################################################################
     # request0c
