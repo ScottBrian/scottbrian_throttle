@@ -161,6 +161,14 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:  # ruff: ignore[complex-structure, too-many-branches]
     """Used to determine which set of args to use."""
+    running_all_tests_values: tuple[str, ...]
+    if "running_all_tests_arg" in metafunc.fixturenames:
+        if metafunc.config.getoption("all"):
+            running_all_tests_values = ("all",)
+        else:
+            running_all_tests_values = ("not_all",)
+        metafunc.parametrize("running_all_tests_arg", running_all_tests_values)
+
     reqs_per_sec_values: tuple[float | int, ...]
     if "reqs_per_sec_arg" in metafunc.fixturenames:
         if metafunc.config.getoption("all"):
