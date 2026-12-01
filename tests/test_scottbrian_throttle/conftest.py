@@ -88,6 +88,17 @@ def thread_exc(
 ########################################################################
 # test_state fixture
 ########################################################################
+class StateCat(Enum):
+    """Choose the test mode for sync or async."""
+
+    TEST_NUM = auto()
+    ZERO_PATH = auto()
+    RESULTS = auto()
+
+
+########################################################################
+# test_state fixture
+########################################################################
 class Mode(Enum):
     """Choose the test mode for sync or async."""
 
@@ -107,35 +118,87 @@ class IntervalPath(Enum):
     TARGET_RETURN = auto()
 
 
+class IntervalCat(Enum):
+    """Choose the zero intervals for the path stage."""
+
+    EXPECTED = auto()
+    ACTUAL = auto()
+    DIFF = auto()
+    RATIO = auto()
+
+
 class ZeroDelayIntervals:
     """Baseline intervals to use for zero delay path values."""
 
     def __init__(self) -> None:
         """Initialize the BaseLineIntervals."""
         self.zero_path_intervals = {
-            Mode.SYNC: {
-                IntervalPath.CREATE: 0.0,
-                IntervalPath.START: 0.0,
-                IntervalPath.THROTTLE_ARRIVAL: 0.0,
-                IntervalPath.THROTTLE_SEND: 0.0,
-                IntervalPath.TARGET_ARRIVAL: 0.0,
-                IntervalPath.TARGET_RETURN: 0.0,
+            StateCat.TEST_NUM: 0,
+            StateCat.ZERO_PATH: {
+                Mode.SYNC: {
+                    IntervalPath.CREATE: 0.0,
+                    IntervalPath.START: 0.0,
+                    IntervalPath.THROTTLE_ARRIVAL: 0.0,
+                    IntervalPath.THROTTLE_SEND: 0.0,
+                    IntervalPath.TARGET_ARRIVAL: 0.0,
+                    IntervalPath.TARGET_RETURN: 0.0,
+                },
+                Mode.SYNC_CONVERT: {
+                    IntervalPath.CREATE: 0.0,
+                    IntervalPath.START: 0.0,
+                    IntervalPath.THROTTLE_ARRIVAL: 0.0,
+                    IntervalPath.THROTTLE_SEND: 0.0,
+                    IntervalPath.TARGET_ARRIVAL: 0.0,
+                    IntervalPath.TARGET_RETURN: 0.0,
+                },
+                Mode.ASYNC: {
+                    IntervalPath.CREATE: 0.0,
+                    IntervalPath.START: 0.0,
+                    IntervalPath.THROTTLE_ARRIVAL: 0.0,
+                    IntervalPath.THROTTLE_SEND: 0.0,
+                    IntervalPath.TARGET_ARRIVAL: 0.0,
+                    IntervalPath.TARGET_RETURN: 0.0,
+                },
             },
-            Mode.SYNC_CONVERT: {
-                IntervalPath.CREATE: 0.0,
-                IntervalPath.START: 0.0,
-                IntervalPath.THROTTLE_ARRIVAL: 0.0,
-                IntervalPath.THROTTLE_SEND: 0.0,
-                IntervalPath.TARGET_ARRIVAL: 0.0,
-                IntervalPath.TARGET_RETURN: 0.0,
-            },
-            Mode.ASYNC: {
-                IntervalPath.CREATE: 0.0,
-                IntervalPath.START: 0.0,
-                IntervalPath.THROTTLE_ARRIVAL: 0.0,
-                IntervalPath.THROTTLE_SEND: 0.0,
-                IntervalPath.TARGET_ARRIVAL: 0.0,
-                IntervalPath.TARGET_RETURN: 0.0,
+            StateCat.RESULTS: {
+                0: {
+                    IntervalPath.CREATE: {
+                        IntervalCat.EXPECTED: 0.0,
+                        IntervalCat.ACTUAL: 0.0,
+                        IntervalCat.DIFF: 0.0,
+                        IntervalCat.RATIO: 0.0,
+                    },
+                    IntervalPath.START: {
+                        IntervalCat.EXPECTED: 0.0,
+                        IntervalCat.ACTUAL: 0.0,
+                        IntervalCat.DIFF: 0.0,
+                        IntervalCat.RATIO: 0.0,
+                    },
+                    IntervalPath.THROTTLE_ARRIVAL: {
+                        IntervalCat.EXPECTED: 0.0,
+                        IntervalCat.ACTUAL: 0.0,
+                        IntervalCat.DIFF: 0.0,
+                        IntervalCat.RATIO: 0.0,
+                    },
+                    IntervalPath.THROTTLE_SEND: {
+                        IntervalCat.EXPECTED: 0.0,
+                        IntervalCat.ACTUAL: 0.0,
+                        IntervalCat.DIFF: 0.0,
+                        IntervalCat.RATIO: 0.0,
+                    },
+                    IntervalPath.TARGET_ARRIVAL: {
+                        IntervalCat.EXPECTED: 0.0,
+                        IntervalCat.ACTUAL: 0.0,
+                        IntervalCat.DIFF: 0.0,
+                        IntervalCat.RATIO: 0.0,
+                    },
+                    IntervalPath.TARGET_RETURN: {
+                        IntervalCat.EXPECTED: 0.0,
+                        IntervalCat.ACTUAL: 0.0,
+                        IntervalCat.DIFF: 0.0,
+                        IntervalCat.RATIO: 0.0,
+                    },
+                }
             },
         }
 

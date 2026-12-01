@@ -46,7 +46,7 @@ import scottbrian_throttle
 from scottbrian_throttle.throttle import FuncWithThrottleAttr, throttle
 from scottbrian_throttle.throttle_blocks import Throttle
 
-from .conftest import IntervalPath, Mode, ZeroDelayIntervals
+from .conftest import IntervalCat, IntervalPath, Mode, StateCat, ZeroDelayIntervals
 
 ########################################################################
 
@@ -850,6 +850,7 @@ class TestThrottle:
             test_intervals_state: intervals for zero delay paths
 
         """
+        test_intervals_state.zero_path_intervals[StateCat.TEST_NUM] += 1
         gc.disable()
         send_interval = 0.0
         self.throttle_router(
@@ -1386,7 +1387,7 @@ class TestPieThrottle:
         async def async_f4(*, req_id: int, interval: float) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
-            assert interval == request_item.pause_delay_ns
+            assert interval * SECS_2_NS == request_item.pause_delay_ns
             if request_item.target_delay_time_ns > 0:
                 await asyncio.sleep(request_item.target_delay_time_ns * NS_2_SECS)
             return request_item.req_id + 42 + 4
@@ -1395,7 +1396,7 @@ class TestPieThrottle:
         def f4(*, req_id: int, interval: float) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
-            assert interval == request_item.pause_delay_ns
+            assert interval * SECS_2_NS == request_item.pause_delay_ns
             if request_item.target_delay_time_ns > 0:
                 Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 4
@@ -1407,7 +1408,7 @@ class TestPieThrottle:
         async def async_f5(req_id: int, *, interval: float) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
-            assert interval == request_item.pause_delay_ns
+            assert interval * SECS_2_NS == request_item.pause_delay_ns
             if request_item.target_delay_time_ns > 0:
                 await asyncio.sleep(request_item.target_delay_time_ns * NS_2_SECS)
             return request_item.req_id + 42 + 5
@@ -1416,7 +1417,7 @@ class TestPieThrottle:
         def f5(req_id: int, *, interval: float) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
-            assert interval == request_item.pause_delay_ns
+            assert interval * SECS_2_NS == request_item.pause_delay_ns
             if request_item.target_delay_time_ns > 0:
                 Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 5
@@ -1436,7 +1437,7 @@ class TestPieThrottle:
             assert req_id == request_item.req_id
             assert reqs_per_sec == request_validator.reqs_per_sec
             assert bucket_size == request_validator.bucket_size
-            assert interval == request_item.pause_delay_ns
+            assert interval * SECS_2_NS == request_item.pause_delay_ns
             if request_item.target_delay_time_ns > 0:
                 await asyncio.sleep(request_item.target_delay_time_ns * NS_2_SECS)
             return request_item.req_id + 42 + 6
@@ -1454,7 +1455,7 @@ class TestPieThrottle:
             assert req_id == request_item.req_id
             assert reqs_per_sec == request_validator.reqs_per_sec
             assert bucket_size == request_validator.bucket_size
-            assert interval == request_item.pause_delay_ns
+            assert interval * SECS_2_NS == request_item.pause_delay_ns
             if request_item.target_delay_time_ns > 0:
                 Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 6
@@ -2462,7 +2463,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 actual intervals
 
         """
-        flowers("Request Interval Times:")
+        flowers(
+            f"Request Interval Times for Request: "
+            f"{self.zero_delay_intervals.zero_path_intervals[StateCat.TEST_NUM]}"
+        )
 
         max_diffs = MaxDiffs()
         for idx, request_item in enumerate(self.request_items):
@@ -2615,6 +2619,29 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             f"| {self.target_return_mean_intervals.interval_diff_ratio:16.9f} |"
         )
 
+        sum_mean_expected_intervals = (
+            self.create_mean_intervals.mean_expected_interval_sec
+            + self.start_mean_intervals.mean_expected_interval_sec
+            + self.throttle_arrival_mean_intervals.mean_expected_interval_sec
+            + self.throttle_send_mean_intervals.mean_expected_interval_sec
+            + self.target_arrival_mean_intervals.mean_expected_interval_sec
+            + self.target_return_mean_intervals.mean_expected_interval_sec
+        )
+
+        sum_mean_actual_intervals = (
+            self.create_mean_intervals.mean_actual_interval_sec
+            + self.start_mean_intervals.mean_actual_interval_sec
+            + self.throttle_arrival_mean_intervals.mean_actual_interval_sec
+            + self.throttle_send_mean_intervals.mean_actual_interval_sec
+            + self.target_arrival_mean_intervals.mean_actual_interval_sec
+            + self.target_return_mean_intervals.mean_actual_interval_sec
+        )
+        print(f"\n{sum_mean_expected_intervals=:2.9f}")
+        print(f"   {sum_mean_actual_intervals=:2.9f}")
+
+        if sum_mean_expected_intervals != 0:
+            print(f"\n{sum_mean_actual_intervals / sum_mean_expected_intervals=:16.9f}")
+
         ################################################################
         # print all requests values
         ################################################################
@@ -2677,8 +2704,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             if prev_request_item:  # if previous item was found
                 request_item.create_times.set_values(
                     expected_interval_ns=self.zero_delay_intervals.zero_path_intervals[
-                        self.throttle_mode
-                    ][IntervalPath.CREATE],
+                        StateCat.ZERO_PATH
+                    ][self.throttle_mode][IntervalPath.CREATE],
                     other_item=prev_request_item.target_return_times,
                 )
             else:
@@ -2691,9 +2718,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             ############################################################
             request_item.start_times.set_values(
                 expected_interval_ns=request_item.pause_delay_ns
-                + self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
-                    IntervalPath.START
-                ],
+                + self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
+                    self.throttle_mode
+                ][IntervalPath.START],
                 other_item=request_item.create_times,
             )
 
@@ -2708,9 +2735,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 )
             request_item.throttle_arrival_times.set_values(
                 expected_interval_ns=request_item.lock_delay_ns
-                + self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
-                    IntervalPath.THROTTLE_ARRIVAL
-                ],
+                + self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
+                    self.throttle_mode
+                ][IntervalPath.THROTTLE_ARRIVAL],
                 other_item=request_item.start_times,
             )
 
@@ -2755,9 +2782,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
             request_item.throttle_send_times.set_values(
                 expected_interval_ns=request_item.expected_throttle_delay_ns
-                + self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
-                    IntervalPath.THROTTLE_SEND
-                ],
+                + self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
+                    self.throttle_mode
+                ][IntervalPath.THROTTLE_SEND],
                 other_item=request_item.throttle_arrival_times,
             )
 
@@ -2766,8 +2793,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             ############################################################
             request_item.target_arrival_times.set_values(
                 expected_interval_ns=self.zero_delay_intervals.zero_path_intervals[
-                    self.throttle_mode
-                ][IntervalPath.TARGET_ARRIVAL],
+                    StateCat.ZERO_PATH
+                ][self.throttle_mode][IntervalPath.TARGET_ARRIVAL],
                 other_item=request_item.throttle_send_times,
             )
 
@@ -2776,9 +2803,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             ############################################################
             request_item.target_return_times.set_values(
                 expected_interval_ns=request_item.target_delay_time_ns
-                + self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
-                    IntervalPath.TARGET_RETURN
-                ],
+                + self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
+                    self.throttle_mode
+                ][IntervalPath.TARGET_RETURN],
                 other_item=request_item.target_arrival_times,
             )
 
@@ -2814,6 +2841,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         )
         self.create_mean_intervals.set_values(num_values=self.total_requests)
 
+        self.save_results(stats=self.create_mean_intervals, path=IntervalPath.CREATE)
+
         self.request_mean_intervals.sum_expected_interval_ns += (
             self.create_mean_intervals.sum_expected_interval_ns
         )
@@ -2833,6 +2862,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             for request_item in self.request_items
         )
         self.start_mean_intervals.set_values(num_values=self.total_requests)
+
+        self.save_results(stats=self.start_mean_intervals, path=IntervalPath.START)
 
         self.request_mean_intervals.sum_expected_interval_ns += (
             self.start_mean_intervals.sum_expected_interval_ns
@@ -2854,6 +2885,11 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         )
         self.throttle_arrival_mean_intervals.set_values(num_values=self.total_requests)
 
+        self.save_results(
+            stats=self.throttle_arrival_mean_intervals,
+            path=IntervalPath.THROTTLE_ARRIVAL,
+        )
+
         self.request_mean_intervals.sum_expected_interval_ns += (
             self.throttle_arrival_mean_intervals.sum_expected_interval_ns
         )
@@ -2873,6 +2909,12 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             for request_item in self.request_items
         )
         self.throttle_send_mean_intervals.set_values(num_values=self.total_requests)
+
+        self.save_results(
+            stats=self.throttle_send_mean_intervals,
+            path=IntervalPath.THROTTLE_SEND,
+        )
+
         self.request_mean_intervals.sum_expected_interval_ns += (
             self.throttle_send_mean_intervals.sum_expected_interval_ns
         )
@@ -2892,6 +2934,11 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             for request_item in self.request_items
         )
         self.target_arrival_mean_intervals.set_values(num_values=self.total_requests)
+
+        self.save_results(
+            stats=self.target_arrival_mean_intervals,
+            path=IntervalPath.TARGET_ARRIVAL,
+        )
 
         self.request_mean_intervals.sum_expected_interval_ns += (
             self.target_arrival_mean_intervals.sum_expected_interval_ns
@@ -2913,6 +2960,11 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         )
         self.target_return_mean_intervals.set_values(num_values=self.total_requests)
 
+        self.save_results(
+            stats=self.target_return_mean_intervals,
+            path=IntervalPath.TARGET_RETURN,
+        )
+
         self.request_mean_intervals.sum_expected_interval_ns += (
             self.target_return_mean_intervals.sum_expected_interval_ns
         )
@@ -2926,6 +2978,33 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             self.load_mean_intervals()
 
     ####################################################################
+    # save_results
+    ####################################################################
+    def save_results(
+        self,
+        stats: MeanIntervals,
+        path: IntervalPath,
+    ) -> None:
+        request_num = self.zero_delay_intervals.zero_path_intervals[StateCat.TEST_NUM]
+
+
+        self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][request_num][
+            path
+        ][IntervalCat.EXPECTED] = stats.mean_expected_interval_ns
+
+        self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][request_num][
+            path
+        ][IntervalCat.ACTUAL] = stats.mean_actual_interval_ns
+
+        self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][request_num][
+            path
+        ][IntervalCat.DIFF] = stats.interval_diff_ns
+
+        self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][request_num][
+            path
+        ][IntervalCat.RATIO] = stats.interval_diff_ratio
+
+    ####################################################################
     # load_mean_intervals
     ####################################################################
     def load_mean_intervals(self) -> None:
@@ -2933,42 +3012,50 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         # create
         ################################################################
-        self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
-            IntervalPath.CREATE
-        ] = self.create_mean_intervals.mean_actual_interval_ns
+        self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
+            self.throttle_mode
+        ][IntervalPath.CREATE] = self.create_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # start
         ################################################################
-        self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
-            IntervalPath.START
-        ] = self.start_mean_intervals.mean_actual_interval_ns
+        self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
+            self.throttle_mode
+        ][IntervalPath.START] = self.start_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # throttle arrival
         ################################################################
-        self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+        self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
+            self.throttle_mode
+        ][
             IntervalPath.THROTTLE_ARRIVAL
         ] = self.throttle_arrival_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # throttle send
         ################################################################
-        self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+        self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
+            self.throttle_mode
+        ][
             IntervalPath.THROTTLE_SEND
         ] = self.throttle_send_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # target arrival
         ################################################################
-        self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+        self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
+            self.throttle_mode
+        ][
             IntervalPath.TARGET_ARRIVAL
         ] = self.target_arrival_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # target return
         ################################################################
-        self.zero_delay_intervals.zero_path_intervals[self.throttle_mode][
+        self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
+            self.throttle_mode
+        ][
             IntervalPath.TARGET_RETURN
         ] = self.target_return_mean_intervals.mean_actual_interval_ns
 
