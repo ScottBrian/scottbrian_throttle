@@ -10,9 +10,11 @@ details
 # Standard Library
 ########################################################################
 import logging
+from collections import defaultdict
 from dataclasses import dataclass
+from email.policy import default
 from enum import Enum, auto
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -127,80 +129,150 @@ class IntervalCat(Enum):
     RATIO = auto()
 
 
+def nested_dict() -> defaultdict:
+    """Return a defaultdict."""
+    return defaultdict(nested_dict)
+
+
 class ZeroDelayIntervals:
     """Baseline intervals to use for zero delay path values."""
 
     def __init__(self) -> None:
         """Initialize the BaseLineIntervals."""
-        self.zero_path_intervals = {
-            StateCat.TEST_NUM: 0,
-            StateCat.ZERO_PATH: {
-                Mode.SYNC: {
-                    IntervalPath.CREATE: 0.0,
-                    IntervalPath.START: 0.0,
-                    IntervalPath.THROTTLE_ARRIVAL: 0.0,
-                    IntervalPath.THROTTLE_SEND: 0.0,
-                    IntervalPath.TARGET_ARRIVAL: 0.0,
-                    IntervalPath.TARGET_RETURN: 0.0,
-                },
-                Mode.SYNC_CONVERT: {
-                    IntervalPath.CREATE: 0.0,
-                    IntervalPath.START: 0.0,
-                    IntervalPath.THROTTLE_ARRIVAL: 0.0,
-                    IntervalPath.THROTTLE_SEND: 0.0,
-                    IntervalPath.TARGET_ARRIVAL: 0.0,
-                    IntervalPath.TARGET_RETURN: 0.0,
-                },
-                Mode.ASYNC: {
-                    IntervalPath.CREATE: 0.0,
-                    IntervalPath.START: 0.0,
-                    IntervalPath.THROTTLE_ARRIVAL: 0.0,
-                    IntervalPath.THROTTLE_SEND: 0.0,
-                    IntervalPath.TARGET_ARRIVAL: 0.0,
-                    IntervalPath.TARGET_RETURN: 0.0,
-                },
-            },
-            StateCat.RESULTS: {
-                0: {
-                    IntervalPath.CREATE: {
-                        IntervalCat.EXPECTED: 0.0,
-                        IntervalCat.ACTUAL: 0.0,
-                        IntervalCat.DIFF: 0.0,
-                        IntervalCat.RATIO: 0.0,
-                    },
-                    IntervalPath.START: {
-                        IntervalCat.EXPECTED: 0.0,
-                        IntervalCat.ACTUAL: 0.0,
-                        IntervalCat.DIFF: 0.0,
-                        IntervalCat.RATIO: 0.0,
-                    },
-                    IntervalPath.THROTTLE_ARRIVAL: {
-                        IntervalCat.EXPECTED: 0.0,
-                        IntervalCat.ACTUAL: 0.0,
-                        IntervalCat.DIFF: 0.0,
-                        IntervalCat.RATIO: 0.0,
-                    },
-                    IntervalPath.THROTTLE_SEND: {
-                        IntervalCat.EXPECTED: 0.0,
-                        IntervalCat.ACTUAL: 0.0,
-                        IntervalCat.DIFF: 0.0,
-                        IntervalCat.RATIO: 0.0,
-                    },
-                    IntervalPath.TARGET_ARRIVAL: {
-                        IntervalCat.EXPECTED: 0.0,
-                        IntervalCat.ACTUAL: 0.0,
-                        IntervalCat.DIFF: 0.0,
-                        IntervalCat.RATIO: 0.0,
-                    },
-                    IntervalPath.TARGET_RETURN: {
-                        IntervalCat.EXPECTED: 0.0,
-                        IntervalCat.ACTUAL: 0.0,
-                        IntervalCat.DIFF: 0.0,
-                        IntervalCat.RATIO: 0.0,
-                    },
-                }
-            },
-        }
+        self.zero_path_intervals = nested_dict()
+        self.zero_path_intervals[StateCat.TEST_NUM] = 0
+
+        # SYNC
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC][IntervalPath.CREATE] = (
+            0.0
+        )
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC][IntervalPath.START] = (
+            0.0
+        )
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC][
+            IntervalPath.THROTTLE_ARRIVAL
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC][
+            IntervalPath.THROTTLE_SEND
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC][
+            IntervalPath.TARGET_ARRIVAL
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC][
+            IntervalPath.TARGET_RETURN
+        ] = 0.0
+
+        # SYNC_CONVERT
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC_CONVERT][
+            IntervalPath.CREATE
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC_CONVERT][
+            IntervalPath.START
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC_CONVERT][
+            IntervalPath.THROTTLE_ARRIVAL
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC_CONVERT][
+            IntervalPath.THROTTLE_SEND
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC_CONVERT][
+            IntervalPath.TARGET_ARRIVAL
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC_CONVERT][
+            IntervalPath.TARGET_RETURN
+        ] = 0.0
+
+        # ASYNC
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.ASYNC][
+            IntervalPath.CREATE
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.ASYNC][IntervalPath.START] = (
+            0.0
+        )
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.ASYNC][
+            IntervalPath.THROTTLE_ARRIVAL
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.ASYNC][
+            IntervalPath.THROTTLE_SEND
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.ASYNC][
+            IntervalPath.TARGET_ARRIVAL
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.ASYNC][
+            IntervalPath.TARGET_RETURN
+        ] = 0.0
+
+        # RESULTS
+        #     {
+        #         StateCat.TEST_NUM: 0,
+        #         StateCat.ZERO_PATH: {
+        #             Mode.SYNC: {
+        #                 IntervalPath.CREATE: 0.0,
+        #                 IntervalPath.START: 0.0,
+        #                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
+        #                 IntervalPath.THROTTLE_SEND: 0.0,
+        #                 IntervalPath.TARGET_ARRIVAL: 0.0,
+        #                 IntervalPath.TARGET_RETURN: 0.0,
+        #             },
+        #             Mode.SYNC_CONVERT: {
+        #                 IntervalPath.CREATE: 0.0,
+        #                 IntervalPath.START: 0.0,
+        #                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
+        #                 IntervalPath.THROTTLE_SEND: 0.0,
+        #                 IntervalPath.TARGET_ARRIVAL: 0.0,
+        #                 IntervalPath.TARGET_RETURN: 0.0,
+        #             },
+        #             Mode.ASYNC: {
+        #                 IntervalPath.CREATE: 0.0,
+        #                 IntervalPath.START: 0.0,
+        #                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
+        #                 IntervalPath.THROTTLE_SEND: 0.0,
+        #                 IntervalPath.TARGET_ARRIVAL: 0.0,
+        #                 IntervalPath.TARGET_RETURN: 0.0,
+        #             },
+        #         },
+        #         StateCat.RESULTS: {
+        #             0: {
+        #                 IntervalPath.CREATE: {
+        #                     IntervalCat.EXPECTED: 0.0,
+        #                     IntervalCat.ACTUAL: 0.0,
+        #                     IntervalCat.DIFF: 0.0,
+        #                     IntervalCat.RATIO: 0.0,
+        #                 },
+        #                 IntervalPath.START: {
+        #                     IntervalCat.EXPECTED: 0.0,
+        #                     IntervalCat.ACTUAL: 0.0,
+        #                     IntervalCat.DIFF: 0.0,
+        #                     IntervalCat.RATIO: 0.0,
+        #                 },
+        #                 IntervalPath.THROTTLE_ARRIVAL: {
+        #                     IntervalCat.EXPECTED: 0.0,
+        #                     IntervalCat.ACTUAL: 0.0,
+        #                     IntervalCat.DIFF: 0.0,
+        #                     IntervalCat.RATIO: 0.0,
+        #                 },
+        #                 IntervalPath.THROTTLE_SEND: {
+        #                     IntervalCat.EXPECTED: 0.0,
+        #                     IntervalCat.ACTUAL: 0.0,
+        #                     IntervalCat.DIFF: 0.0,
+        #                     IntervalCat.RATIO: 0.0,
+        #                 },
+        #                 IntervalPath.TARGET_ARRIVAL: {
+        #                     IntervalCat.EXPECTED: 0.0,
+        #                     IntervalCat.ACTUAL: 0.0,
+        #                     IntervalCat.DIFF: 0.0,
+        #                     IntervalCat.RATIO: 0.0,
+        #                 },
+        #                 IntervalPath.TARGET_RETURN: {
+        #                     IntervalCat.EXPECTED: 0.0,
+        #                     IntervalCat.ACTUAL: 0.0,
+        #                     IntervalCat.DIFF: 0.0,
+        #                     IntervalCat.RATIO: 0.0,
+        #                 },
+        #             }
+        #         },
+        #     },
+        # )
 
 
 @pytest.fixture(scope="session")

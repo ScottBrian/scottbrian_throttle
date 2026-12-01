@@ -889,6 +889,7 @@ class TestThrottle:
             test_intervals_state: set of zero delay intervals
 
         """
+        test_intervals_state.zero_path_intervals[StateCat.TEST_NUM] += 1
         send_interval = (1 / reqs_per_sec_arg) * send_interval_mult_arg
         logger.debug(
             f"test_throttle_multi_threads1 entered: {str(throttle_mode_arg)=}, "
@@ -932,6 +933,7 @@ class TestThrottle:
             test_intervals_state: set of zero delay intervals
 
         """
+        test_intervals_state.zero_path_intervals[StateCat.TEST_NUM] += 1
         send_interval = (1 / reqs_per_sec_arg) * send_interval_mult_arg
         self.throttle_router(
             reqs_per_sec=reqs_per_sec_arg,
@@ -1489,6 +1491,7 @@ class TestPieThrottle:
             test_intervals_state: set of zero delay intervals
 
         """
+        test_intervals_state.zero_path_intervals[StateCat.TEST_NUM] += 1
         ################################################################
         # Instantiate Request Validator
         ################################################################
@@ -1595,6 +1598,7 @@ class TestPieThrottle:
             test_intervals_state: set of zero delay intervals
 
         """
+        test_intervals_state.zero_path_intervals[StateCat.TEST_NUM] += 1
         ################################################################
         # Instantiate Request Validator
         ################################################################
@@ -1727,6 +1731,7 @@ class TestPieThrottle:
             test_intervals_state: set of zero delay intervals
 
         """
+        test_intervals_state.zero_path_intervals[StateCat.TEST_NUM] += 1
         ################################################################
         # Instantiate Request Validator
         ################################################################
@@ -2304,13 +2309,6 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.total_expected_throttle_delay_ns: float = 0.0
         self.total_actual_throttle_delay_ns: float = 0.0
 
-        self.mean_intervals = {
-            IntervalPath.CREATE: {
-                0.0,
-                0.0,
-            }
-        }
-
         self.create_mean_intervals: MeanIntervals = MeanIntervals()
         self.start_mean_intervals: MeanIntervals = MeanIntervals()
         self.throttle_arrival_mean_intervals: MeanIntervals = MeanIntervals()
@@ -2319,6 +2317,14 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.target_return_mean_intervals: MeanIntervals = MeanIntervals()
 
         self.request_mean_intervals: MeanIntervals = MeanIntervals()
+
+        self.total_run_create_mean_intervals: MeanIntervals = MeanIntervals()
+        self.total_run_start_mean_intervals: MeanIntervals = MeanIntervals()
+        self.total_run_throttle_arrival_mean_intervals: MeanIntervals = MeanIntervals()
+        self.total_run_throttle_send_mean_intervals: MeanIntervals = MeanIntervals()
+        self.total_run_target_arrival_mean_intervals: MeanIntervals = MeanIntervals()
+        self.total_run_target_return_mean_intervals: MeanIntervals = MeanIntervals()
+
 
         self.idx = -1
 
@@ -2667,7 +2673,15 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         print(f"{total_exp_throttle_delay_sec=:0.9f}")
         print(f"{total_act_throttle_delay_sec=:0.9f}")
 
+        self.display_summary_stats()
+
         return max_diffs
+
+    ####################################################################
+    # display_summary_stats
+    ####################################################################
+    def display_summary_stats(self) -> None:
+        total_expected_intervals =
 
     ####################################################################
     # process_request_items
@@ -2974,8 +2988,43 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         self.request_mean_intervals.set_values(num_values=self.total_requests)
 
+        self.process_total_run_mean_intervals()
+
         if self.establish_intervals:
             self.load_mean_intervals()
+
+    ####################################################################
+    # process_total_run_mean_intervals
+    ####################################################################
+    def process_total_run_mean_intervals(
+        self) -> None:
+
+        request_num = self.zero_delay_intervals.zero_path_intervals[StateCat.TEST_NUM]
+        ################################################################
+        # create
+        ################################################################
+        for test_num in range(1, request_num + 1):
+            self.total_run_create_mean_intervals.sum_expected_interval_ns += (
+                self.zero_delay_intervals.zero_path_intervals)[StateCat.RESULTS][request_num][
+            IntervalPath.CREATE
+        ][IntervalCat.EXPECTED]
+                request_item.create_times.expected_interval_ns
+                for request_item in self.request_items
+            )
+            self.create_mean_intervals.sum_actual_interval_ns = sum(
+                request_item.create_times.actual_interval_ns
+                for request_item in self.request_items
+            )
+        self.create_mean_intervals.set_values(num_values=self.total_requests)
+
+        self.save_results(stats=self.create_mean_intervals, path=IntervalPath.CREATE)
+
+        self.request_mean_intervals.sum_expected_interval_ns += (
+            self.create_mean_intervals.sum_expected_interval_ns
+        )
+        self.request_mean_intervals.sum_actual_interval_ns += (
+            self.create_mean_intervals.sum_actual_interval_ns
+        )
 
     ####################################################################
     # save_results
@@ -2986,7 +3035,6 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         path: IntervalPath,
     ) -> None:
         request_num = self.zero_delay_intervals.zero_path_intervals[StateCat.TEST_NUM]
-
 
         self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][request_num][
             path
