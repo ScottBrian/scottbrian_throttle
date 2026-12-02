@@ -2325,7 +2325,6 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.total_run_target_arrival_mean_intervals: MeanIntervals = MeanIntervals()
         self.total_run_target_return_mean_intervals: MeanIntervals = MeanIntervals()
 
-
         self.idx = -1
 
     ################################################################
@@ -2681,7 +2680,277 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     # display_summary_stats
     ####################################################################
     def display_summary_stats(self) -> None:
-        total_expected_intervals =
+
+        flowers("Total Run Intervals Summary:")
+        # build line 0
+        print(
+            "\n         mean values: "
+            "|           create "
+            "|            start "
+            "| throttle_arrival "
+            "|    throttle_send "
+            "|   target_arrival "
+            "|    target_return |"
+        )
+
+        request_num = self.zero_delay_intervals.zero_path_intervals[StateCat.TEST_NUM]
+
+        ################################################################
+        # create
+        ################################################################
+        for test_num in range(1, request_num + 1):
+            # build line 0
+            print(
+                f"\n      {test_num=:4.0f} : "
+                "|           create "
+                "|            start "
+                "| throttle_arrival "
+                "|    throttle_send "
+                "|   target_arrival "
+                "|    target_return |"
+            )
+
+            create_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.CREATE][IntervalCat.EXPECTED]
+                * NS_2_SECS
+            )
+
+            start_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.START][IntervalCat.EXPECTED]
+                * NS_2_SECS
+            )
+
+            t_arr_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.THROTTLE_ARRIVAL][IntervalCat.EXPECTED]
+                * NS_2_SECS
+            )
+
+            t_send_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.THROTTLE_SEND][IntervalCat.EXPECTED]
+                * NS_2_SECS
+            )
+
+            targ_arr_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.TARGET_ARRIVAL][IntervalCat.EXPECTED]
+                * NS_2_SECS
+            )
+
+            targ_ret_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.TARGET_RETURN][IntervalCat.EXPECTED]
+                * NS_2_SECS
+            )
+
+            # build line 1
+            print(
+                f"            expected: "
+                f"| {create_val:16.9f} "
+                f"| {start_val:16.9f} "
+                f"| {t_arr_val:16.9f} "
+                f"| {t_send_val:16.9f} "
+                f"| {targ_arr_val:16.9f} "
+                f"| {targ_ret_val:16.9f} |"
+            )
+
+            # build line 2
+
+            create_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.CREATE][IntervalCat.ACTUAL]
+                * NS_2_SECS
+            )
+
+            start_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.START][IntervalCat.ACTUAL]
+                * NS_2_SECS
+            )
+
+            t_arr_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.THROTTLE_ARRIVAL][IntervalCat.ACTUAL]
+                * NS_2_SECS
+            )
+
+            t_send_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.THROTTLE_SEND][IntervalCat.ACTUAL]
+                * NS_2_SECS
+            )
+
+            targ_arr_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.TARGET_ARRIVAL][IntervalCat.ACTUAL]
+                * NS_2_SECS
+            )
+
+            targ_ret_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.TARGET_RETURN][IntervalCat.ACTUAL]
+                * NS_2_SECS
+            )
+
+            print(
+                f"              actual: "
+                f"| {create_val:16.9f} "
+                f"| {start_val:16.9f} "
+                f"| {t_arr_val:16.9f} "
+                f"| {t_send_val:16.9f} "
+                f"| {targ_arr_val:16.9f} "
+                f"| {targ_ret_val:16.9f} |"
+            )
+
+            # build line 3
+
+            create_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.CREATE][IntervalCat.DIFF]
+                * NS_2_SECS
+            )
+
+            start_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.START][IntervalCat.DIFF]
+                * NS_2_SECS
+            )
+
+            t_arr_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.THROTTLE_ARRIVAL][IntervalCat.DIFF]
+                * NS_2_SECS
+            )
+
+            t_send_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.THROTTLE_SEND][IntervalCat.DIFF]
+                * NS_2_SECS
+            )
+
+            targ_arr_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.TARGET_ARRIVAL][IntervalCat.DIFF]
+                * NS_2_SECS
+            )
+
+            targ_ret_val = (
+                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                    test_num
+                ][IntervalPath.TARGET_RETURN][IntervalCat.DIFF]
+                * NS_2_SECS
+            )
+
+            print(
+                f"          difference: "
+                f"| {create_val:16.9f} "
+                f"| {start_val:16.9f} "
+                f"| {t_arr_val:16.9f} "
+                f"| {t_send_val:16.9f} "
+                f"| {targ_arr_val:16.9f} "
+                f"| {targ_ret_val:16.9f} |"
+            )
+
+            # build line 4
+
+            create_val = self.zero_delay_intervals.zero_path_intervals[
+                StateCat.RESULTS
+            ][test_num][IntervalPath.CREATE][IntervalCat.RATIO]
+
+            start_val = self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                test_num
+            ][IntervalPath.START][IntervalCat.RATIO]
+
+            t_arr_val = self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                test_num
+            ][IntervalPath.THROTTLE_ARRIVAL][IntervalCat.RATIO]
+
+            t_send_val = self.zero_delay_intervals.zero_path_intervals[
+                StateCat.RESULTS
+            ][test_num][IntervalPath.THROTTLE_SEND][IntervalCat.RATIO]
+
+            targ_arr_val = self.zero_delay_intervals.zero_path_intervals[
+                StateCat.RESULTS
+            ][test_num][IntervalPath.TARGET_ARRIVAL][IntervalCat.RATIO]
+
+            targ_ret_val = self.zero_delay_intervals.zero_path_intervals[
+                StateCat.RESULTS
+            ][test_num][IntervalPath.TARGET_RETURN][IntervalCat.RATIO]
+
+            print(
+                f"               ratio: "
+                f"| {create_val:16.9f} "
+                f"| {start_val:16.9f} "
+                f"| {t_arr_val:16.9f} "
+                f"| {t_send_val:16.9f} "
+                f"| {targ_arr_val:16.9f} "
+                f"| {targ_ret_val:16.9f} |"
+            )
+
+            # build line 5
+
+            print(
+                f"     total run ratio: "
+                f"| {self.total_run_create_mean_intervals.interval_diff_ratio:16.9f} "
+                f"| {self.total_run_start_mean_intervals.interval_diff_ratio:16.9f} "
+                f"| {self.total_run_throttle_arrival_mean_intervals.interval_diff_ratio:16.9f} "
+                f"| {self.total_run_throttle_send_mean_intervals.interval_diff_ratio:16.9f} "
+                f"| {self.total_run_target_arrival_mean_intervals.interval_diff_ratio:16.9f} "
+                f"| {self.total_run_target_return_mean_intervals.interval_diff_ratio:16.9f} |"
+            )
+            # build line 6
+            create_r_diff = (
+                create_val / self.total_run_create_mean_intervals.interval_diff_ratio
+            )
+            start_r_diff = (
+                start_val / self.total_run_start_mean_intervals.interval_diff_ratio
+            )
+            t_arr_r_diff = (
+                t_arr_val
+                / self.total_run_throttle_arrival_mean_intervals.interval_diff_ratio
+            )
+            t_send_r_diff = (
+                t_send_val
+                / self.total_run_throttle_send_mean_intervals.interval_diff_ratio
+            )
+            targ_arr_r_diff = (
+                targ_arr_val
+                / self.total_run_target_arrival_mean_intervals.interval_diff_ratio
+            )
+            targ_ret_r_diff = (
+                targ_ret_val
+                / self.total_run_target_return_mean_intervals.interval_diff_ratio
+            )
+
+            print(
+                f"          ratio diff: "
+                f"| {create_r_diff:16.9f} "
+                f"| {start_r_diff:16.9f} "
+                f"| {t_arr_r_diff:16.9f} "
+                f"| {t_send_r_diff:16.9f} "
+                f"| {targ_arr_r_diff:16.9f} "
+                f"| {targ_ret_r_diff:16.9f} |"
+            )
 
     ####################################################################
     # process_request_items
@@ -2988,43 +3257,111 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         self.request_mean_intervals.set_values(num_values=self.total_requests)
 
-        self.process_total_run_mean_intervals()
-
         if self.establish_intervals:
             self.load_mean_intervals()
+        else:
+            self.process_total_run_mean_intervals()
 
     ####################################################################
     # process_total_run_mean_intervals
     ####################################################################
-    def process_total_run_mean_intervals(
-        self) -> None:
+    def process_total_run_mean_intervals(self) -> None:
 
         request_num = self.zero_delay_intervals.zero_path_intervals[StateCat.TEST_NUM]
         ################################################################
         # create
         ################################################################
         for test_num in range(1, request_num + 1):
+            ############################################################
+            # create
+            ############################################################
             self.total_run_create_mean_intervals.sum_expected_interval_ns += (
-                self.zero_delay_intervals.zero_path_intervals)[StateCat.RESULTS][request_num][
-            IntervalPath.CREATE
-        ][IntervalCat.EXPECTED]
-                request_item.create_times.expected_interval_ns
-                for request_item in self.request_items
-            )
-            self.create_mean_intervals.sum_actual_interval_ns = sum(
-                request_item.create_times.actual_interval_ns
-                for request_item in self.request_items
-            )
-        self.create_mean_intervals.set_values(num_values=self.total_requests)
+                self.zero_delay_intervals.zero_path_intervals
+            )[StateCat.RESULTS][test_num][IntervalPath.CREATE][IntervalCat.EXPECTED]
 
-        self.save_results(stats=self.create_mean_intervals, path=IntervalPath.CREATE)
+            self.total_run_create_mean_intervals.sum_actual_interval_ns += (
+                self.zero_delay_intervals.zero_path_intervals
+            )[StateCat.RESULTS][test_num][IntervalPath.CREATE][IntervalCat.ACTUAL]
 
-        self.request_mean_intervals.sum_expected_interval_ns += (
-            self.create_mean_intervals.sum_expected_interval_ns
+            ############################################################
+            # start
+            ############################################################
+            self.total_run_start_mean_intervals.sum_expected_interval_ns += (
+                self.zero_delay_intervals.zero_path_intervals
+            )[StateCat.RESULTS][test_num][IntervalPath.START][IntervalCat.EXPECTED]
+
+            self.total_run_start_mean_intervals.sum_actual_interval_ns += (
+                self.zero_delay_intervals.zero_path_intervals
+            )[StateCat.RESULTS][test_num][IntervalPath.START][IntervalCat.ACTUAL]
+
+            ############################################################
+            # throttle arrival
+            ############################################################
+            self.total_run_throttle_arrival_mean_intervals.sum_expected_interval_ns += (
+                self.zero_delay_intervals.zero_path_intervals
+            )[StateCat.RESULTS][test_num][IntervalPath.THROTTLE_ARRIVAL][
+                IntervalCat.EXPECTED
+            ]
+
+            self.total_run_throttle_arrival_mean_intervals.sum_actual_interval_ns += (
+                self.zero_delay_intervals.zero_path_intervals
+            )[StateCat.RESULTS][test_num][IntervalPath.THROTTLE_ARRIVAL][
+                IntervalCat.ACTUAL
+            ]
+
+            ############################################################
+            # throttle send
+            ############################################################
+            self.total_run_throttle_send_mean_intervals.sum_expected_interval_ns += (
+                self.zero_delay_intervals.zero_path_intervals
+            )[StateCat.RESULTS][test_num][IntervalPath.THROTTLE_SEND][
+                IntervalCat.EXPECTED
+            ]
+
+            self.total_run_throttle_send_mean_intervals.sum_actual_interval_ns += (
+                self.zero_delay_intervals.zero_path_intervals
+            )[StateCat.RESULTS][test_num][IntervalPath.THROTTLE_SEND][
+                IntervalCat.ACTUAL
+            ]
+
+            ############################################################
+            # target arrival
+            ############################################################
+            self.total_run_target_arrival_mean_intervals.sum_expected_interval_ns += (
+                self.zero_delay_intervals.zero_path_intervals
+            )[StateCat.RESULTS][test_num][IntervalPath.TARGET_ARRIVAL][
+                IntervalCat.EXPECTED
+            ]
+
+            self.total_run_target_arrival_mean_intervals.sum_actual_interval_ns += (
+                self.zero_delay_intervals.zero_path_intervals
+            )[StateCat.RESULTS][test_num][IntervalPath.TARGET_ARRIVAL][
+                IntervalCat.ACTUAL
+            ]
+
+            ############################################################
+            # target return
+            ############################################################
+            self.total_run_target_return_mean_intervals.sum_expected_interval_ns += (
+                self.zero_delay_intervals.zero_path_intervals
+            )[StateCat.RESULTS][test_num][IntervalPath.TARGET_RETURN][
+                IntervalCat.EXPECTED
+            ]
+
+            self.total_run_target_return_mean_intervals.sum_actual_interval_ns += (
+                self.zero_delay_intervals.zero_path_intervals
+            )[StateCat.RESULTS][test_num][IntervalPath.TARGET_RETURN][
+                IntervalCat.ACTUAL
+            ]
+
+        self.total_run_create_mean_intervals.set_values(num_values=request_num)
+        self.total_run_start_mean_intervals.set_values(num_values=request_num)
+        self.total_run_throttle_arrival_mean_intervals.set_values(
+            num_values=request_num
         )
-        self.request_mean_intervals.sum_actual_interval_ns += (
-            self.create_mean_intervals.sum_actual_interval_ns
-        )
+        self.total_run_throttle_send_mean_intervals.set_values(num_values=request_num)
+        self.total_run_target_arrival_mean_intervals.set_values(num_values=request_num)
+        self.total_run_target_return_mean_intervals.set_values(num_values=request_num)
 
     ####################################################################
     # save_results
@@ -3051,6 +3388,13 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][request_num][
             path
         ][IntervalCat.RATIO] = stats.interval_diff_ratio
+
+        print(f"*** save results: {request_num=}, {path=}")
+        print(
+            self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                request_num
+            ][path]
+        )
 
     ####################################################################
     # load_mean_intervals
