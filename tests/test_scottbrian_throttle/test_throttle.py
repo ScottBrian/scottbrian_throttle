@@ -808,8 +808,12 @@ class TestThrottle:
     # test_throttle_establish_base_intervals
     ####################################################################
     @pytest.mark.parametrize("throttle_mode_arg", tuple(Mode))
+    @pytest.mark.parametrize("num_threads_arg", (2,))
     def test_throttle_establish_base_intervals(
-        self, throttle_mode_arg: Mode, test_intervals_state: ZeroDelayIntervals
+        self,
+        throttle_mode_arg: Mode,
+        num_threads_arg: int,
+        test_intervals_state: ZeroDelayIntervals,
     ) -> None:
         """Method to start throttle tests.
 
@@ -829,6 +833,7 @@ class TestThrottle:
             num_reqs_to_do=num_reqs_to_do,
             establish_intervals=True,
             zero_delay_intervals=test_intervals_state,
+            num_threads=num_threads_arg,
         )
 
     ####################################################################
@@ -851,7 +856,7 @@ class TestThrottle:
 
         """
         test_intervals_state.zero_path_intervals[StateCat.TEST_NUM] += 1
-        gc.disable()
+        # gc.disable()
         send_interval = 0.0
         self.throttle_router(
             reqs_per_sec=1,
@@ -861,7 +866,7 @@ class TestThrottle:
             request_style=request_style_arg,
             zero_delay_intervals=test_intervals_state,
         )
-        gc.enable()
+        # gc.enable()
 
     ####################################################################
     # test_throttle_multi_threads1
@@ -1126,6 +1131,7 @@ class TestThrottle:
             targ_delay_intervals: delay intervals for target
 
         """
+        print(f"\n*** make_reqs entered: {request_style=}\n")
         pauser = Pauser()
         throttle_mode = request_validator.throttle_mode
 
@@ -1205,6 +1211,7 @@ class TestThrottle:
             thread_idx: index of thread
 
         """
+        print(f"\n *** make_multi_reqs entered: {thread_idx=}\n")
         pauser = Pauser()
         a_throttle = request_validator.t_throttle
         throttle_mode = request_validator.throttle_mode
@@ -1217,6 +1224,9 @@ class TestThrottle:
                 target_delay_time_ns=targ_delay_intervals[idx] * SECS_2_NS,
             )
             request_item.create_times.actual_time_ns = perf_counter_ns()
+            print(
+                f"\n *** make_multi_reqs middle: {thread_idx=}, {idx=}, {request_item.start_times.actual_time_ns=:0.9f}\n"
+            )
 
             if s_interval > 0.0:
                 request_item.pause_delay_ns = s_interval * SECS_2_NS
@@ -1229,6 +1239,7 @@ class TestThrottle:
             )
 
             request_item.target_return_times.actual_time_ns = perf_counter_ns()
+        print(f"\n *** make_multi_reqs returning: {thread_idx=}\n")
 
     ####################################################################
     # async_make_multi_reqs
@@ -1249,6 +1260,7 @@ class TestThrottle:
             thread_idx: index of thread for the requests
 
         """
+        print(f"\n *** async_make_multi_reqs entered: {thread_idx=}\n")
         a_throttle = request_validator.t_throttle
         throttle_mode = request_validator.throttle_mode
 
@@ -1266,6 +1278,9 @@ class TestThrottle:
                 await asyncio.sleep(s_interval)
 
             request_item.start_times.actual_time_ns = perf_counter_ns()
+            print(
+                f"\n *** async_make_multi_reqs middle: {request_item.start_times.actual_time_ns=}\n"
+            )
             if throttle_mode == Mode.SYNC_CONVERT:
                 await a_throttle.async_send_request(
                     request_validator.request0c,
@@ -1278,6 +1293,7 @@ class TestThrottle:
                 )
 
             request_item.target_return_times.actual_time_ns = perf_counter_ns()
+        print(f"\n *** async_make_multi_reqs returning: {thread_idx=}\n")
 
 
 ########################################################################
@@ -3389,12 +3405,12 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             path
         ][IntervalCat.RATIO] = stats.interval_diff_ratio
 
-        print(f"*** save results: {request_num=}, {path=}")
-        print(
-            self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
-                request_num
-            ][path]
-        )
+        # print(f"*** save results: {request_num=}, {path=}")
+        # print(
+        #     self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+        #         request_num
+        #     ][path]
+        # )
 
     ####################################################################
     # load_mean_intervals
@@ -3408,12 +3424,34 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             self.throttle_mode
         ][IntervalPath.CREATE] = self.create_mean_intervals.mean_actual_interval_ns
 
+        if self.num_threads == 0:
+            num_thread_loc = "zero_thread"
+        elif self.num_threads == 1:
+            num_thread_loc = "one_thread"
+        else:
+            num_thread_loc = "multi_thread"
+
+        if self.throttle_mode == Mode.SYNC:
+            mode_loc = "sync"
+        elif self.throttle_mode == Mode.SYNC_CONVERT:
+            mode_loc = "sync_convert"
+        else:
+            mode_loc = "async"
+
+        self.zero_delay_intervals.expected_path_overhead.loc[
+            (num_thread_loc, mode_loc), "create"
+        ] = self.create_mean_intervals.mean_actual_interval_ns
+
         ################################################################
         # start
         ################################################################
         self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
             self.throttle_mode
         ][IntervalPath.START] = self.start_mean_intervals.mean_actual_interval_ns
+
+        self.zero_delay_intervals.expected_path_overhead.loc[
+            (num_thread_loc, mode_loc), "start"
+        ] = self.start_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # throttle arrival
@@ -3422,6 +3460,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             self.throttle_mode
         ][
             IntervalPath.THROTTLE_ARRIVAL
+        ] = self.throttle_arrival_mean_intervals.mean_actual_interval_ns
+
+        self.zero_delay_intervals.expected_path_overhead.loc[
+            (num_thread_loc, mode_loc), "throttle_arrival"
         ] = self.throttle_arrival_mean_intervals.mean_actual_interval_ns
 
         ################################################################
@@ -3433,6 +3475,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             IntervalPath.THROTTLE_SEND
         ] = self.throttle_send_mean_intervals.mean_actual_interval_ns
 
+        self.zero_delay_intervals.expected_path_overhead.loc[
+            (num_thread_loc, mode_loc), "throttle_send"
+        ] = self.throttle_send_mean_intervals.mean_actual_interval_ns
+
         ################################################################
         # target arrival
         ################################################################
@@ -3440,6 +3486,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             self.throttle_mode
         ][
             IntervalPath.TARGET_ARRIVAL
+        ] = self.target_arrival_mean_intervals.mean_actual_interval_ns
+
+        self.zero_delay_intervals.expected_path_overhead.loc[
+            (num_thread_loc, mode_loc), "target_arrival"
         ] = self.target_arrival_mean_intervals.mean_actual_interval_ns
 
         ################################################################
@@ -3450,6 +3500,15 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ][
             IntervalPath.TARGET_RETURN
         ] = self.target_return_mean_intervals.mean_actual_interval_ns
+
+        self.zero_delay_intervals.expected_path_overhead.loc[
+            (num_thread_loc, mode_loc), "target_return"
+        ] = self.target_return_mean_intervals.mean_actual_interval_ns
+
+        print(
+            "\nload mean intervals: expected_path_overhead dataframe:\n",
+            self.zero_delay_intervals.expected_path_overhead,
+        )
 
     ####################################################################
     # request0c

@@ -19,6 +19,12 @@ from typing import Any, TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+
+########################################################################
+# Third Party
+########################################################################
+import numpy as np
+import pandas as pd
 import pytest
 
 ########################################################################
@@ -26,9 +32,6 @@ import pytest
 ########################################################################
 from scottbrian_utils.exc_hook import ExcHook
 
-########################################################################
-# Third Party
-########################################################################
 
 ########################################################################
 # logging
@@ -139,6 +142,29 @@ class ZeroDelayIntervals:
 
     def __init__(self) -> None:
         """Initialize the BaseLineIntervals."""
+
+        two_level_index = [
+            ["zero_thread", "one_thread", "multi_thread"],
+            ["sync", "sync_convert", "async"],
+        ]
+        index_len = len(two_level_index[0]) * len(two_level_index[1])
+        col_names = [
+            "create",
+            "start",
+            "throttle_arrival",
+            "throttle_send",
+            "target_arrival",
+            "target_return",
+        ]
+
+        self.expected_path_overhead = pd.DataFrame(
+            data=np.zeros(shape=(index_len, len(col_names))),
+            index=pd.MultiIndex.from_product(
+                iterables=two_level_index, names=["thread_size", "run_mode"]
+            ),
+            columns=col_names,
+        )
+        print("\nexpected_path_overhead dataframe:\n", self.expected_path_overhead)
         self.zero_path_intervals = nested_dict()
         self.zero_path_intervals[StateCat.TEST_NUM] = 0
 
