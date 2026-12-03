@@ -46,7 +46,14 @@ import scottbrian_throttle
 from scottbrian_throttle.throttle import FuncWithThrottleAttr, throttle
 from scottbrian_throttle.throttle_blocks import Throttle
 
-from .conftest import IntervalCat, IntervalPath, Mode, StateCat, ZeroDelayIntervals
+from .conftest import (
+    IntervalCat,
+    IntervalPath,
+    RunMode,
+    StateCat,
+    ThreadCount,
+    ZeroDelayIntervals,
+)
 
 ########################################################################
 
@@ -233,7 +240,7 @@ class RequestItem:
 
     expected_request_interval_ns: float = 0.0
 
-    throttle_mode: Mode = Mode.SYNC
+    throttle_mode: RunMode = RunMode.SYNC
 
     throttle_next_target_time_ns: float = 0.0
 
@@ -807,12 +814,12 @@ class TestThrottle:
     ####################################################################
     # test_throttle_establish_base_intervals
     ####################################################################
-    @pytest.mark.parametrize("throttle_mode_arg", tuple(Mode))
-    @pytest.mark.parametrize("num_threads_arg", (2,))
+    @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
+    @pytest.mark.parametrize("thread_count_arg", tuple(ThreadCount))
     def test_throttle_establish_base_intervals(
         self,
-        throttle_mode_arg: Mode,
-        num_threads_arg: int,
+        throttle_mode_arg: RunMode,
+        thread_count_arg: ThreadCount,
         test_intervals_state: ZeroDelayIntervals,
     ) -> None:
         """Method to start throttle tests.
@@ -824,26 +831,27 @@ class TestThrottle:
         """
         send_interval = 0.0
         num_reqs_to_do = 256
+        bucket_size = num_reqs_to_do * max(1, thread_count_arg.value)
         self.throttle_router(
             reqs_per_sec=1,
             throttle_mode=throttle_mode_arg,
-            bucket_size=num_reqs_to_do,
+            bucket_size=bucket_size,
             send_interval=send_interval,
             request_style=RequestStyle.NO_ARGS,
             num_reqs_to_do=num_reqs_to_do,
             establish_intervals=True,
             zero_delay_intervals=test_intervals_state,
-            num_threads=num_threads_arg,
+            thread_count=thread_count_arg,
         )
 
     ####################################################################
     # test_throttle_args_style
     ####################################################################
-    @pytest.mark.parametrize("throttle_mode_arg", tuple(Mode))
+    @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
     @pytest.mark.parametrize("request_style_arg", tuple(RequestStyle))
     def test_throttle_args_style(
         self,
-        throttle_mode_arg: Mode,
+        throttle_mode_arg: RunMode,
         request_style_arg: RequestStyle,
         test_intervals_state: ZeroDelayIntervals,
     ) -> None:
@@ -871,12 +879,12 @@ class TestThrottle:
     ####################################################################
     # test_throttle_multi_threads1
     ####################################################################
-    @pytest.mark.parametrize("throttle_mode_arg", tuple(Mode))
+    @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
     # See conftest for additional parametrized args
     def test_throttle_multi_threads1(
         self,
-        throttle_mode_arg: Mode,
-        num_threads_1_arg: int,
+        throttle_mode_arg: RunMode,
+        thread_count_1_arg: ThreadCount,
         reqs_per_sec_arg: float,
         bucket_size_arg: float,
         send_interval_mult_arg: float,
@@ -886,7 +894,7 @@ class TestThrottle:
 
         Args:
             throttle_mode_arg: choose whether sync or async
-            num_threads_1_arg: number of threads to start
+            thread_count_1_arg: number of threads to start
             reqs_per_sec_arg: number of requests per second from fixture
             bucket_size_arg: bucket size for throttle
             send_interval_mult_arg: interval between each send of a
@@ -898,7 +906,7 @@ class TestThrottle:
         send_interval = (1 / reqs_per_sec_arg) * send_interval_mult_arg
         logger.debug(
             f"test_throttle_multi_threads1 entered: {str(throttle_mode_arg)=}, "
-            f"{num_threads_1_arg=}, {reqs_per_sec_arg=}, {bucket_size_arg=}, "
+            f"{thread_count_1_arg=}, {reqs_per_sec_arg=}, {bucket_size_arg=}, "
             f"{send_interval_mult_arg=}, {send_interval=}",
         )
         self.throttle_router(
@@ -907,7 +915,7 @@ class TestThrottle:
             bucket_size=bucket_size_arg,
             send_interval=send_interval,
             request_style=RequestStyle.POS_1,
-            num_threads=num_threads_1_arg,
+            thread_count=thread_count_1_arg,
             num_reqs_to_do=8,
             zero_delay_intervals=test_intervals_state,
         )
@@ -915,12 +923,12 @@ class TestThrottle:
     ####################################################################
     # test_throttle_multi_threads2
     ####################################################################
-    @pytest.mark.parametrize("throttle_mode_arg", tuple(Mode))
+    @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
     # See conftest for additional parametrized args
     def test_throttle_multi_threads2(
         self,
-        throttle_mode_arg: Mode,
-        num_threads_2_arg: int,
+        throttle_mode_arg: RunMode,
+        thread_count_2_arg: ThreadCount,
         reqs_per_sec_arg: float,
         bucket_size_arg: float,
         send_interval_mult_arg: float,
@@ -930,7 +938,7 @@ class TestThrottle:
 
         Args:
             throttle_mode_arg: choose whether sync or async
-            num_threads_2_arg: number of threads to start
+            thread_count_2_arg: number of threads to start
             reqs_per_sec_arg: number of requests per second from fixture
             bucket_size_arg: bucket size for throttle
             send_interval_mult_arg: interval between each send of a
@@ -946,7 +954,7 @@ class TestThrottle:
             bucket_size=bucket_size_arg,
             send_interval=send_interval,
             request_style=RequestStyle.POS_1,
-            num_threads=num_threads_2_arg,
+            thread_count=thread_count_2_arg,
             num_reqs_to_do=16,
             zero_delay_intervals=test_intervals_state,
         )
@@ -991,12 +999,12 @@ class TestThrottle:
         self,
         *,
         reqs_per_sec: float,
-        throttle_mode: Mode,
+        throttle_mode: RunMode,
         bucket_size: float,
         send_interval: float,
         request_style: RequestStyle,
         zero_delay_intervals: ZeroDelayIntervals,
-        num_threads: int = 0,
+        thread_count: ThreadCount = ThreadCount.ZERO,
         num_reqs_to_do: int = 8,
         establish_intervals: bool = False,
     ) -> None:
@@ -1008,7 +1016,7 @@ class TestThrottle:
             bucket_size: threshold used with sync leaky bucket algo
             send_interval: interval between each send of a request
             request_style: chooses function args mix
-            num_threads: number of threads to issue requests
+            thread_count: number of threads to issue requests
             num_reqs_to_do: number of requests to do per thread
             establish_intervals: If True, make all send intervals and
                 targ delay intervals 0
@@ -1017,7 +1025,7 @@ class TestThrottle:
         """
         logger.debug(
             f"throttle_router entered: {reqs_per_sec=}, {str(throttle_mode)=},"
-            f"{bucket_size=}, {send_interval=}, {request_style=}, {num_threads=} ",
+            f"{bucket_size=}, {send_interval=}, {request_style=}, {thread_count=} ",
         )
         ################################################################
         # get send interval list
@@ -1028,13 +1036,13 @@ class TestThrottle:
         targ_delay_intervals = self.build_intervals(
             send_interval, num_reqs_to_do, establish_intervals
         )
-        if num_threads > 1:
-            num_reqs_to_do *= num_threads
+        if thread_count.value > 1:
+            num_reqs_to_do *= thread_count.value
 
         ################################################################
         # set sync_convert
         ################################################################
-        sync_convert = bool(throttle_mode == Mode.SYNC_CONVERT)
+        sync_convert = bool(throttle_mode == RunMode.SYNC_CONVERT)
         ##############################################################
         # Instantiate Throttle
         ##############################################################
@@ -1056,7 +1064,7 @@ class TestThrottle:
             send_interval=send_interval,
             send_intervals=send_intervals,
             t_throttle=a_throttle,
-            num_threads=num_threads,
+            thread_count=thread_count,
             establish_intervals=establish_intervals,
             zero_delay_intervals=zero_delay_intervals,
         )
@@ -1067,13 +1075,13 @@ class TestThrottle:
         pauser = Pauser()
         pauser.pause(3)
 
-        if num_threads == 0:
+        if thread_count.value == 0:
             logger.debug("throttle_router making requests")
             self.make_reqs(request_validator, request_style, targ_delay_intervals)
             logger.debug("throttle_router validating series")
             request_validator.validate_series()  # validate for the series
         else:
-            if throttle_mode == Mode.SYNC:
+            if throttle_mode == RunMode.SYNC:
                 logger.debug("throttle_router creating threads")
                 with concurrent.futures.ThreadPoolExecutor() as executor:
                     _ = [
@@ -1084,7 +1092,7 @@ class TestThrottle:
                             targ_delay_intervals,
                             thread_idx,
                         )
-                        for thread_idx in range(num_threads)
+                        for thread_idx in range(thread_count.value)
                     ]
             else:
                 logger.debug("throttle_router running asyncio tasks")
@@ -1100,7 +1108,7 @@ class TestThrottle:
                                     thread_idx,
                                 ),
                             )
-                            for thread_idx in range(num_threads)
+                            for thread_idx in range(thread_count.value)
                         ]
                     logger.debug(
                         "throttle_router asyncio results: "
@@ -1131,18 +1139,17 @@ class TestThrottle:
             targ_delay_intervals: delay intervals for target
 
         """
-        print(f"\n*** make_reqs entered: {request_style=}\n")
         pauser = Pauser()
         throttle_mode = request_validator.throttle_mode
 
         call_args: str
 
-        if throttle_mode == Mode.SYNC:
+        if throttle_mode == RunMode.SYNC:
             send_req = "request_validator.t_throttle.sync_send_request"
         else:
             send_req = "request_validator.t_throttle.async_send_request"
 
-        if throttle_mode in {Mode.SYNC, Mode.SYNC_CONVERT}:
+        if throttle_mode in {RunMode.SYNC, RunMode.SYNC_CONVERT}:
             targ_prefix = ""
         else:
             targ_prefix = "async_"
@@ -1177,13 +1184,13 @@ class TestThrottle:
 
             if s_interval > 0.0:
                 request_item.pause_delay_ns = s_interval * SECS_2_NS
-                if throttle_mode == Mode.SYNC:
+                if throttle_mode == RunMode.SYNC:
                     pauser.pause(s_interval)
                 else:
                     asyncio.run(asyncio.sleep(s_interval))
             request_item.start_times.actual_time_ns = perf_counter_ns()
             request_validator.request_deque.appendleft(request_item)
-            if throttle_mode == Mode.SYNC:
+            if throttle_mode == RunMode.SYNC:
                 rc = eval(call_args)  # ruff: ignore[suspicious-eval-usage]
             else:
                 rc = asyncio.run(eval(call_args))  # ruff: ignore[suspicious-eval-usage]
@@ -1211,22 +1218,19 @@ class TestThrottle:
             thread_idx: index of thread
 
         """
-        print(f"\n *** make_multi_reqs entered: {thread_idx=}\n")
         pauser = Pauser()
         a_throttle = request_validator.t_throttle
         throttle_mode = request_validator.throttle_mode
 
         for idx, s_interval in enumerate(send_intervals):
+            create_time = perf_counter_ns()
             request_item = RequestItem(
                 req_id=idx,
                 thread_idx=thread_idx,
                 throttle_mode=throttle_mode,
                 target_delay_time_ns=targ_delay_intervals[idx] * SECS_2_NS,
             )
-            request_item.create_times.actual_time_ns = perf_counter_ns()
-            print(
-                f"\n *** make_multi_reqs middle: {thread_idx=}, {idx=}, {request_item.start_times.actual_time_ns=:0.9f}\n"
-            )
+            request_item.create_times.actual_time_ns = create_time
 
             if s_interval > 0.0:
                 request_item.pause_delay_ns = s_interval * SECS_2_NS
@@ -1239,7 +1243,6 @@ class TestThrottle:
             )
 
             request_item.target_return_times.actual_time_ns = perf_counter_ns()
-        print(f"\n *** make_multi_reqs returning: {thread_idx=}\n")
 
     ####################################################################
     # async_make_multi_reqs
@@ -1260,28 +1263,26 @@ class TestThrottle:
             thread_idx: index of thread for the requests
 
         """
-        print(f"\n *** async_make_multi_reqs entered: {thread_idx=}\n")
         a_throttle = request_validator.t_throttle
         throttle_mode = request_validator.throttle_mode
 
         for idx, s_interval in enumerate(send_intervals):
+            create_time = perf_counter_ns()
             request_item = RequestItem(
                 req_id=idx,
                 thread_idx=thread_idx,
                 throttle_mode=throttle_mode,
                 target_delay_time_ns=targ_delay_intervals[idx] * SECS_2_NS,
             )
-            request_item.create_times.actual_time_ns = perf_counter_ns()
+            request_item.create_times.actual_time_ns = create_time
 
             if s_interval > 0.0:
                 request_item.pause_delay_ns = s_interval * SECS_2_NS
                 await asyncio.sleep(s_interval)
 
             request_item.start_times.actual_time_ns = perf_counter_ns()
-            print(
-                f"\n *** async_make_multi_reqs middle: {request_item.start_times.actual_time_ns=}\n"
-            )
-            if throttle_mode == Mode.SYNC_CONVERT:
+
+            if throttle_mode == RunMode.SYNC_CONVERT:
                 await a_throttle.async_send_request(
                     request_validator.request0c,
                     request_item=request_item,
@@ -1293,7 +1294,6 @@ class TestThrottle:
                 )
 
             request_item.target_return_times.actual_time_ns = perf_counter_ns()
-        print(f"\n *** async_make_multi_reqs returning: {thread_idx=}\n")
 
 
 ########################################################################
@@ -1309,7 +1309,7 @@ class TestPieThrottle:
     def get_targ(  # ruff: ignore[complex-structure, too-many-statements]
         *,
         request_style: RequestStyle,
-        throttle_mode: Mode,
+        throttle_mode: RunMode,
         reqs_per_sec: float,
         request_validator: RequestValidator,
     ) -> (
@@ -1320,7 +1320,7 @@ class TestPieThrottle:
         ################################################################
         # set convert_to_sync
         ################################################################
-        convert_to_sync = bool(throttle_mode == Mode.SYNC_CONVERT)
+        convert_to_sync = bool(throttle_mode == RunMode.SYNC_CONVERT)
 
         ################################################################
         # f0
@@ -1478,7 +1478,7 @@ class TestPieThrottle:
                 Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 6
 
-        if throttle_mode == Mode.ASYNC:
+        if throttle_mode == RunMode.ASYNC:
             return cast(
                 "FuncWithThrottleAttr[Callable[P, Coroutine[Any, Any, R]]]",
                 eval(f"async_f{request_style.value}"),  # ruff: ignore[suspicious-eval-usage]
@@ -1491,11 +1491,11 @@ class TestPieThrottle:
     ####################################################################
     # test_pie_throttle_args_style
     ####################################################################
-    @pytest.mark.parametrize("throttle_mode_arg", tuple(Mode))
+    @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
     @pytest.mark.parametrize("request_style_arg", tuple(RequestStyle))
     def test_pie_throttle_args_style(
         self,
-        throttle_mode_arg: Mode,
+        throttle_mode_arg: RunMode,
         request_style_arg: RequestStyle,
         test_intervals_state: ZeroDelayIntervals,
     ) -> None:
@@ -1573,14 +1573,14 @@ class TestPieThrottle:
 
             if s_interval > 0.0:
                 request_item.pause_delay_ns = s_interval * SECS_2_NS
-                if throttle_mode_arg == Mode.SYNC:
+                if throttle_mode_arg == RunMode.SYNC:
                     pauser.pause(s_interval)
                 else:
                     asyncio.run(asyncio.sleep(s_interval))
 
             request_item.start_times.actual_time_ns = perf_counter_ns()
             request_validator.request_deque.appendleft(request_item)
-            if throttle_mode_arg == Mode.SYNC:
+            if throttle_mode_arg == RunMode.SYNC:
                 rc = eval(call_args)  # ruff: ignore[suspicious-eval-usage]
             else:
                 rc = asyncio.run(eval(call_args))  # ruff: ignore[suspicious-eval-usage]
@@ -1593,11 +1593,11 @@ class TestPieThrottle:
     ####################################################################
     # test_pie_throttle
     ####################################################################
-    @pytest.mark.parametrize("throttle_mode_arg", tuple(Mode))
+    @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
     # See conftest for additional parametrized args
     @staticmethod
     def test_pie_throttle(
-        throttle_mode_arg: Mode,
+        throttle_mode_arg: RunMode,
         reqs_per_sec_arg: float,
         bucket_size_arg: float,
         send_interval_mult_arg: float,
@@ -1638,7 +1638,7 @@ class TestPieThrottle:
         ################################################################
         # set sync_convert
         ################################################################
-        sync_convert = bool(throttle_mode_arg == Mode.SYNC_CONVERT)
+        sync_convert = bool(throttle_mode_arg == RunMode.SYNC_CONVERT)
 
         ################################################################
         # Decorate functions with throttle
@@ -1667,7 +1667,7 @@ class TestPieThrottle:
         ################################################################
         # Instantiate the validator
         ################################################################
-        if throttle_mode_arg in {Mode.SYNC, Mode.SYNC_CONVERT}:
+        if throttle_mode_arg in {RunMode.SYNC, RunMode.SYNC_CONVERT}:
             t_throttle = f0.throttle
         else:
             t_throttle = async_f0.throttle
@@ -1698,16 +1698,16 @@ class TestPieThrottle:
 
             if s_interval > 0.0:
                 request_item.pause_delay_ns = s_interval * SECS_2_NS
-                if throttle_mode_arg == Mode.SYNC:
+                if throttle_mode_arg == RunMode.SYNC:
                     pauser.pause(s_interval)
                 else:
                     asyncio.run(asyncio.sleep(s_interval))
 
             request_item.start_times.actual_time_ns = perf_counter_ns()
             request_validator.request_deque.appendleft(request_item)
-            if throttle_mode_arg == Mode.SYNC:
+            if throttle_mode_arg == RunMode.SYNC:
                 rc = f0()
-            elif throttle_mode_arg == Mode.SYNC_CONVERT:
+            elif throttle_mode_arg == RunMode.SYNC_CONVERT:
                 rc = asyncio.run(f0())
             else:
                 rc = asyncio.run(async_f0())
@@ -1720,18 +1720,18 @@ class TestPieThrottle:
     ####################################################################
     # test_pie_throttle_methods
     ####################################################################
-    @pytest.mark.parametrize("throttle_mode_arg", tuple(Mode))
+    @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
     @pytest.mark.parametrize("method_type_arg", tuple(MethodType))
     # See conftest for additional parametrized args
     @staticmethod
     def test_pie_throttle_methods(  # ruff: ignore[complex-structure]
         *,
-        throttle_mode_arg: Mode,
+        throttle_mode_arg: RunMode,
         method_type_arg: MethodType,
         reqs_per_sec_2_arg: float,
         bucket_size_arg: float,
         send_interval_mult_arg: float,
-        num_threads_3_arg: int,
+        thread_count_3_arg: ThreadCount,
         test_intervals_state: ZeroDelayIntervals,
     ) -> None:
         """Method to start throttle tests.
@@ -1739,11 +1739,11 @@ class TestPieThrottle:
         Args:
             throttle_mode_arg: sync or async
             method_type_arg: select which method
-            reqs_per_sec_arg: number of requests per second from fixture
+            reqs_per_sec_2_arg: number of requests per second from fixture
             bucket_size_arg: bucket size for the throttle
             send_interval_mult_arg: interval between each send of a
                                       request
-            num_threads_3_arg: number of instances to run
+            thread_count_3_arg: number of instances to run
             test_intervals_state: set of zero delay intervals
 
         """
@@ -1767,12 +1767,15 @@ class TestPieThrottle:
             num_reqs_to_do,
         )
 
-        total_requests = num_reqs_to_do * num_threads_3_arg
+        # this test case has a restriction that the number of threads to
+        # run must be 1 or more
+        assert thread_count_3_arg.value > 0
+        total_requests = num_reqs_to_do * thread_count_3_arg.value
 
         ################################################################
         # set sync_convert
         ################################################################
-        sync_convert = bool(throttle_mode_arg == Mode.SYNC_CONVERT)
+        sync_convert = bool(throttle_mode_arg == RunMode.SYNC_CONVERT)
 
         ################################################################
         # Decorate methods with throttle
@@ -1796,7 +1799,7 @@ class TestPieThrottle:
             ############################################################
             def __init__(
                 self,
-                throttle_mode: Mode,
+                throttle_mode: RunMode,
                 thread_idx: int,
             ) -> None:
                 """Initialize the class.
@@ -1809,7 +1812,7 @@ class TestPieThrottle:
                 self.thread_idx = thread_idx
                 self.validator_lock = threading.Lock()
                 self.method_type: MethodType = method_type_arg
-                if throttle_mode == Mode.ASYNC:
+                if throttle_mode == RunMode.ASYNC:
                     if method_type_arg == MethodType.INSTANCE:
                         a_throttle = self.async_m0.throttle
                     elif method_type_arg == MethodType.STATIC:
@@ -1913,7 +1916,7 @@ class TestPieThrottle:
                     )
                     ml_request_item.create_times.actual_time_ns = perf_counter_ns()
 
-                    if throttle_mode_arg == Mode.SYNC:
+                    if throttle_mode_arg == RunMode.SYNC:
                         if s_interval > 0.0:
                             ml_request_item.pause_delay_ns = s_interval * SECS_2_NS
                             self.pauser.pause(s_interval)
@@ -1952,7 +1955,7 @@ class TestPieThrottle:
 
                     ml_request_item.start_times.actual_time_ns = perf_counter_ns()
                     Class0.class0_validator.request_deque.appendleft(ml_request_item)
-                    if throttle_mode_arg == Mode.SYNC_CONVERT:
+                    if throttle_mode_arg == RunMode.SYNC_CONVERT:
                         if method_type_arg == MethodType.INSTANCE:
                             rc = await self.m0()
                         elif method_type_arg == MethodType.STATIC:
@@ -1979,9 +1982,9 @@ class TestPieThrottle:
                 throttle_mode=throttle_mode_arg,
                 thread_idx=thread_idx,
             )
-            for thread_idx in range(num_threads_3_arg)
+            for thread_idx in range(thread_count_3_arg.value)
         ]
-        if throttle_mode_arg == Mode.SYNC:
+        if throttle_mode_arg == RunMode.SYNC:
             with concurrent.futures.ThreadPoolExecutor() as executor:
                 executor.map(Class0.invoke_requests, class0s)
         else:
@@ -2267,14 +2270,14 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self,
         *,
         reqs_per_sec: float,
-        throttle_mode: Mode,
+        throttle_mode: RunMode,
         bucket_size: float,
         total_requests: int,
         send_interval: float,
         send_intervals: list[float],
         zero_delay_intervals: ZeroDelayIntervals,
         t_throttle: Throttle = None,  # type: ignore[assignment]
-        num_threads: int = 0,
+        thread_count: ThreadCount = ThreadCount.ZERO,
         establish_intervals: bool = False,
     ) -> None:
         """Initialize the RequestValidator object.
@@ -2288,7 +2291,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             send_interval: the interval between sends
             send_intervals: the list of send intervals
             t_throttle: the throttle being used for this test
-            num_threads: number of threads issuing requests
+            thread_count: number of threads issuing requests
             establish_intervals: if True, the validate results needs to
                 collect the intervals and store them for the remaining
                 tests to use as baseline intervals
@@ -2298,7 +2301,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.t_throttle = t_throttle
         self.reqs_per_sec = reqs_per_sec
         self.throttle_mode = throttle_mode
-        self.num_threads = num_threads
+        self.thread_count = thread_count
         self.bucket_size = bucket_size
         self.send_interval = send_interval
         self.send_intervals = send_intervals
@@ -2374,9 +2377,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         caller_frame = inspect.currentframe().f_back.f_back  # type: ignore [union-attr]
         assert caller_frame is not None
-        if request_item.throttle_mode in {Mode.SYNC, Mode.SYNC_CONVERT}:
+        if request_item.throttle_mode in {RunMode.SYNC, RunMode.SYNC_CONVERT}:
             assert is_async_environment() is False
-            if request_item.throttle_mode == Mode.SYNC_CONVERT:
+            if request_item.throttle_mode == RunMode.SYNC_CONVERT:
                 assert get_caller_info(caller_frame).func_name == "worker_thread_target"
             else:
                 assert get_caller_info(caller_frame).func_name == "sync_send_request"
@@ -2414,19 +2417,19 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         # print the request intervals
         ################################################################
-        max_diffs: MaxDiffs = self.display_request_intervals()
+        if not self.establish_intervals:
+            max_diffs: MaxDiffs = self.display_request_intervals()
+            assert 0 <= max_diffs.max_create_diff < Max_Diff_Threshold_SECS
+            assert 0 <= max_diffs.max_start_diff < Max_Diff_Threshold_SECS
+            assert 0 <= max_diffs.max_throttle_arrival_diff < Max_Diff_Threshold_SECS
+            assert 0 <= max_diffs.max_throttle_send_diff < Max_Diff_Threshold_SECS
+            assert 0 <= max_diffs.max_target_arrival_diff < Max_Diff_Threshold_SECS
+            assert 0 <= max_diffs.max_target_return_diff < Max_Diff_Threshold_SECS
 
-        assert 0 <= max_diffs.max_create_diff < Max_Diff_Threshold_SECS
-        assert 0 <= max_diffs.max_start_diff < Max_Diff_Threshold_SECS
-        assert 0 <= max_diffs.max_throttle_arrival_diff < Max_Diff_Threshold_SECS
-        assert 0 <= max_diffs.max_throttle_send_diff < Max_Diff_Threshold_SECS
-        assert 0 <= max_diffs.max_target_arrival_diff < Max_Diff_Threshold_SECS
-        assert 0 <= max_diffs.max_target_return_diff < Max_Diff_Threshold_SECS
-
-        assert (
-            self.request_mean_intervals.interval_diff_ratio
-            <= MAX_RATIO_EXP_VS_ACT_DELAY
-        )
+            assert (
+                self.request_mean_intervals.interval_diff_ratio
+                <= MAX_RATIO_EXP_VS_ACT_DELAY
+            )
 
         self.idx = -1
 
@@ -2995,16 +2998,30 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         amount_in_bucket_ns = 0.0  # self.target_interval_ns  # init with 1st
         max_bucket_amount_ns = self.bucket_size * self.target_interval_ns
+
+        if self.throttle_mode == RunMode.SYNC:
+            mode_loc = "sync"
+        elif self.throttle_mode == RunMode.SYNC_CONVERT:
+            mode_loc = "sync_convert"
+        else:
+            mode_loc = "async"
+
         for idx, request_item in enumerate(self.request_items):
             ############################################################
             # Create
             ############################################################
             prev_request_item = self.get_same_thread_prev_request_item(request_item)
             if prev_request_item:  # if previous item was found
+                # request_item.create_times.set_values(
+                #     expected_interval_ns=self.zero_delay_intervals.zero_path_intervals[
+                #         StateCat.ZERO_PATH
+                #     ][self.throttle_mode][IntervalPath.CREATE],
+                #     other_item=prev_request_item.target_return_times,
+                # )
                 request_item.create_times.set_values(
-                    expected_interval_ns=self.zero_delay_intervals.zero_path_intervals[
-                        StateCat.ZERO_PATH
-                    ][self.throttle_mode][IntervalPath.CREATE],
+                    expected_interval_ns=self.zero_delay_intervals.expected_path_overhead.loc[
+                        (self.thread_count, self.throttle_mode), IntervalPath.CREATE
+                    ],
                     other_item=prev_request_item.target_return_times,
                 )
             else:
@@ -3017,9 +3034,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             ############################################################
             request_item.start_times.set_values(
                 expected_interval_ns=request_item.pause_delay_ns
-                + self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
-                    self.throttle_mode
-                ][IntervalPath.START],
+                + self.zero_delay_intervals.expected_path_overhead.loc[
+                    (self.thread_count, self.throttle_mode), IntervalPath.START
+                ],
                 other_item=request_item.create_times,
             )
 
@@ -3034,9 +3051,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 )
             request_item.throttle_arrival_times.set_values(
                 expected_interval_ns=request_item.lock_delay_ns
-                + self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
-                    self.throttle_mode
-                ][IntervalPath.THROTTLE_ARRIVAL],
+                + self.zero_delay_intervals.expected_path_overhead.loc[
+                    (self.thread_count, self.throttle_mode),
+                    IntervalPath.THROTTLE_ARRIVAL,
+                ],
                 other_item=request_item.start_times,
             )
 
@@ -3081,9 +3099,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
             request_item.throttle_send_times.set_values(
                 expected_interval_ns=request_item.expected_throttle_delay_ns
-                + self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
-                    self.throttle_mode
-                ][IntervalPath.THROTTLE_SEND],
+                + self.zero_delay_intervals.expected_path_overhead.loc[
+                    (self.thread_count, self.throttle_mode),
+                    IntervalPath.THROTTLE_SEND,
+                ],
                 other_item=request_item.throttle_arrival_times,
             )
 
@@ -3091,9 +3110,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             # Target Arrival
             ############################################################
             request_item.target_arrival_times.set_values(
-                expected_interval_ns=self.zero_delay_intervals.zero_path_intervals[
-                    StateCat.ZERO_PATH
-                ][self.throttle_mode][IntervalPath.TARGET_ARRIVAL],
+                expected_interval_ns=self.zero_delay_intervals.expected_path_overhead.loc[
+                    (self.thread_count, self.throttle_mode), IntervalPath.TARGET_ARRIVAL
+                ],
                 other_item=request_item.throttle_send_times,
             )
 
@@ -3102,9 +3121,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             ############################################################
             request_item.target_return_times.set_values(
                 expected_interval_ns=request_item.target_delay_time_ns
-                + self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
-                    self.throttle_mode
-                ][IntervalPath.TARGET_RETURN],
+                + self.zero_delay_intervals.expected_path_overhead.loc[
+                    (self.thread_count, self.throttle_mode), IntervalPath.TARGET_RETURN
+                ],
                 other_item=request_item.target_arrival_times,
             )
 
@@ -3424,22 +3443,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             self.throttle_mode
         ][IntervalPath.CREATE] = self.create_mean_intervals.mean_actual_interval_ns
 
-        if self.num_threads == 0:
-            num_thread_loc = "zero_thread"
-        elif self.num_threads == 1:
-            num_thread_loc = "one_thread"
-        else:
-            num_thread_loc = "multi_thread"
-
-        if self.throttle_mode == Mode.SYNC:
-            mode_loc = "sync"
-        elif self.throttle_mode == Mode.SYNC_CONVERT:
-            mode_loc = "sync_convert"
-        else:
-            mode_loc = "async"
-
         self.zero_delay_intervals.expected_path_overhead.loc[
-            (num_thread_loc, mode_loc), "create"
+            (self.thread_count, self.throttle_mode), IntervalPath.CREATE
         ] = self.create_mean_intervals.mean_actual_interval_ns
 
         ################################################################
@@ -3450,7 +3455,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ][IntervalPath.START] = self.start_mean_intervals.mean_actual_interval_ns
 
         self.zero_delay_intervals.expected_path_overhead.loc[
-            (num_thread_loc, mode_loc), "start"
+            (self.thread_count, self.throttle_mode), IntervalPath.START
         ] = self.start_mean_intervals.mean_actual_interval_ns
 
         ################################################################
@@ -3463,7 +3468,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ] = self.throttle_arrival_mean_intervals.mean_actual_interval_ns
 
         self.zero_delay_intervals.expected_path_overhead.loc[
-            (num_thread_loc, mode_loc), "throttle_arrival"
+            (self.thread_count, self.throttle_mode), IntervalPath.THROTTLE_ARRIVAL
         ] = self.throttle_arrival_mean_intervals.mean_actual_interval_ns
 
         ################################################################
@@ -3476,7 +3481,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ] = self.throttle_send_mean_intervals.mean_actual_interval_ns
 
         self.zero_delay_intervals.expected_path_overhead.loc[
-            (num_thread_loc, mode_loc), "throttle_send"
+            (self.thread_count, self.throttle_mode), IntervalPath.THROTTLE_SEND
         ] = self.throttle_send_mean_intervals.mean_actual_interval_ns
 
         ################################################################
@@ -3489,7 +3494,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ] = self.target_arrival_mean_intervals.mean_actual_interval_ns
 
         self.zero_delay_intervals.expected_path_overhead.loc[
-            (num_thread_loc, mode_loc), "target_arrival"
+            (self.thread_count, self.throttle_mode), IntervalPath.TARGET_ARRIVAL
         ] = self.target_arrival_mean_intervals.mean_actual_interval_ns
 
         ################################################################
@@ -3502,7 +3507,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ] = self.target_return_mean_intervals.mean_actual_interval_ns
 
         self.zero_delay_intervals.expected_path_overhead.loc[
-            (num_thread_loc, mode_loc), "target_return"
+            (self.thread_count, self.throttle_mode), IntervalPath.TARGET_RETURN
         ] = self.target_return_mean_intervals.mean_actual_interval_ns
 
         print(

@@ -102,9 +102,21 @@ class StateCat(Enum):
 
 
 ########################################################################
+# ENUM for thread args
+########################################################################
+class ThreadCount(Enum):
+    """Choose the test mode for sync or async."""
+
+    ZERO = 0
+    ONE = 1
+    TWO = 2
+    EIGHT = 8
+
+
+########################################################################
 # test_state fixture
 ########################################################################
-class Mode(Enum):
+class RunMode(Enum):
     """Choose the test mode for sync or async."""
 
     SYNC = auto()
@@ -143,24 +155,29 @@ class ZeroDelayIntervals:
     def __init__(self) -> None:
         """Initialize the BaseLineIntervals."""
 
+        # two_level_index = [
+        #     ["zero_thread", "one_thread", "multi_thread"],
+        #     ["sync", "sync_convert", "async"],
+        # ]
         two_level_index = [
-            ["zero_thread", "one_thread", "multi_thread"],
-            ["sync", "sync_convert", "async"],
+            list(ThreadCount),
+            list(RunMode),
         ]
         index_len = len(two_level_index[0]) * len(two_level_index[1])
-        col_names = [
-            "create",
-            "start",
-            "throttle_arrival",
-            "throttle_send",
-            "target_arrival",
-            "target_return",
-        ]
+        # col_names = [
+        #     "create",
+        #     "start",
+        #     "throttle_arrival",
+        #     "throttle_send",
+        #     "target_arrival",
+        #     "target_return",
+        # ]
+        col_names = list(IntervalPath)
 
         self.expected_path_overhead = pd.DataFrame(
             data=np.zeros(shape=(index_len, len(col_names))),
             index=pd.MultiIndex.from_product(
-                iterables=two_level_index, names=["thread_size", "run_mode"]
+                iterables=two_level_index, names=["thread_count", "run_mode"]
             ),
             columns=col_names,
         )
@@ -169,62 +186,62 @@ class ZeroDelayIntervals:
         self.zero_path_intervals[StateCat.TEST_NUM] = 0
 
         # SYNC
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC][IntervalPath.CREATE] = (
-            0.0
-        )
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC][IntervalPath.START] = (
-            0.0
-        )
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC][
+            IntervalPath.CREATE
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC][
+            IntervalPath.START
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC][
             IntervalPath.THROTTLE_ARRIVAL
         ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC][
             IntervalPath.THROTTLE_SEND
         ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC][
             IntervalPath.TARGET_ARRIVAL
         ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC][
             IntervalPath.TARGET_RETURN
         ] = 0.0
 
         # SYNC_CONVERT
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC_CONVERT][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC_CONVERT][
             IntervalPath.CREATE
         ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC_CONVERT][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC_CONVERT][
             IntervalPath.START
         ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC_CONVERT][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC_CONVERT][
             IntervalPath.THROTTLE_ARRIVAL
         ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC_CONVERT][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC_CONVERT][
             IntervalPath.THROTTLE_SEND
         ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC_CONVERT][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC_CONVERT][
             IntervalPath.TARGET_ARRIVAL
         ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.SYNC_CONVERT][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC_CONVERT][
             IntervalPath.TARGET_RETURN
         ] = 0.0
 
         # ASYNC
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.ASYNC][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.ASYNC][
             IntervalPath.CREATE
         ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.ASYNC][IntervalPath.START] = (
-            0.0
-        )
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.ASYNC][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.ASYNC][
+            IntervalPath.START
+        ] = 0.0
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.ASYNC][
             IntervalPath.THROTTLE_ARRIVAL
         ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.ASYNC][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.ASYNC][
             IntervalPath.THROTTLE_SEND
         ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.ASYNC][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.ASYNC][
             IntervalPath.TARGET_ARRIVAL
         ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][Mode.ASYNC][
+        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.ASYNC][
             IntervalPath.TARGET_RETURN
         ] = 0.0
 
@@ -232,7 +249,7 @@ class ZeroDelayIntervals:
         #     {
         #         StateCat.TEST_NUM: 0,
         #         StateCat.ZERO_PATH: {
-        #             Mode.SYNC: {
+        #             RunMode.SYNC: {
         #                 IntervalPath.CREATE: 0.0,
         #                 IntervalPath.START: 0.0,
         #                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
@@ -240,7 +257,7 @@ class ZeroDelayIntervals:
         #                 IntervalPath.TARGET_ARRIVAL: 0.0,
         #                 IntervalPath.TARGET_RETURN: 0.0,
         #             },
-        #             Mode.SYNC_CONVERT: {
+        #             RunMode.SYNC_CONVERT: {
         #                 IntervalPath.CREATE: 0.0,
         #                 IntervalPath.START: 0.0,
         #                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
@@ -248,7 +265,7 @@ class ZeroDelayIntervals:
         #                 IntervalPath.TARGET_ARRIVAL: 0.0,
         #                 IntervalPath.TARGET_RETURN: 0.0,
         #             },
-        #             Mode.ASYNC: {
+        #             RunMode.ASYNC: {
         #                 IntervalPath.CREATE: 0.0,
         #                 IntervalPath.START: 0.0,
         #                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
@@ -364,26 +381,35 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:  # ruff: ignore[co
             send_interval_mult_values = (0.0, 1.1)
         metafunc.parametrize("send_interval_mult_arg", send_interval_mult_values)
 
-    if "num_threads_1_arg" in metafunc.fixturenames:
-        num_threads_1_values: tuple[int, ...]
+    # Note: number of threads cannot exceed 8
+    if "thread_count_1_arg" in metafunc.fixturenames:
+        thread_count_1_values: tuple[ThreadCount, ...]
         if metafunc.config.getoption("all"):
-            num_threads_1_values = (0, 1, 2)
+            thread_count_1_values = (ThreadCount.ZERO, ThreadCount.ONE, ThreadCount.TWO)
         else:
-            num_threads_1_values = (0, 1)
-        metafunc.parametrize("num_threads_1_arg", num_threads_1_values)
+            thread_count_1_values = (ThreadCount.ZERO, ThreadCount.ONE)
+        metafunc.parametrize("thread_count_1_arg", thread_count_1_values)
 
-    if "num_threads_2_arg" in metafunc.fixturenames:
-        num_threads_2_values: tuple[int, ...]
+    if "thread_count_2_arg" in metafunc.fixturenames:
+        thread_count_2_values: tuple[ThreadCount, ...]
         if metafunc.config.getoption("all"):
-            num_threads_2_values = (0, 2, 8)
+            thread_count_2_values = (
+                ThreadCount.ZERO,
+                ThreadCount.TWO,
+                ThreadCount.EIGHT,
+            )
         else:
-            num_threads_2_values = (0, 1)
-        metafunc.parametrize("num_threads_2_arg", num_threads_2_values)
+            thread_count_2_values = (ThreadCount.ZERO, ThreadCount.ONE)
+        metafunc.parametrize("thread_count_2_arg", thread_count_2_values)
 
-    if "num_threads_3_arg" in metafunc.fixturenames:
-        num_threads_3_values: tuple[int, ...]
+    if "thread_count_3_arg" in metafunc.fixturenames:
+        thread_count_3_values: tuple[ThreadCount, ...]
         if metafunc.config.getoption("all"):
-            num_threads_3_values = (1, 2, 8)
+            thread_count_3_values = (
+                ThreadCount.ONE,
+                ThreadCount.TWO,
+                ThreadCount.EIGHT,
+            )
         else:
-            num_threads_3_values = (1,)
-        metafunc.parametrize("num_threads_3_arg", num_threads_3_values)
+            thread_count_3_values = (ThreadCount.ONE,)
+        metafunc.parametrize("thread_count_3_arg", thread_count_3_values)
