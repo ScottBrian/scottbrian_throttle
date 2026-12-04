@@ -10,6 +10,7 @@ details
 # Standard Library
 ########################################################################
 import logging
+import math
 from collections import defaultdict
 from dataclasses import dataclass
 from email.policy import default
@@ -96,7 +97,6 @@ def thread_exc(
 class StateCat(Enum):
     """Choose the test mode for sync or async."""
 
-    TEST_NUM = auto()
     ZERO_PATH = auto()
     RESULTS = auto()
 
@@ -149,184 +149,42 @@ def nested_dict() -> defaultdict:
     return defaultdict(nested_dict)
 
 
-class ZeroDelayIntervals:
+class PathIntervalMetrics:
     """Baseline intervals to use for zero delay path values."""
 
     def __init__(self) -> None:
         """Initialize the BaseLineIntervals."""
 
-        # two_level_index = [
-        #     ["zero_thread", "one_thread", "multi_thread"],
-        #     ["sync", "sync_convert", "async"],
-        # ]
-        two_level_index = [
-            list(ThreadCount),
-            list(RunMode),
-        ]
-        index_len = len(two_level_index[0]) * len(two_level_index[1])
-        # col_names = [
-        #     "create",
-        #     "start",
-        #     "throttle_arrival",
-        #     "throttle_send",
-        #     "target_arrival",
-        #     "target_return",
-        # ]
         col_names = list(IntervalPath)
 
+        expected_path_overhead_index = pd.MultiIndex.from_product(
+            iterables=[
+                list(ThreadCount),
+                list(RunMode),
+            ],
+            names=["thread_count", "run_mode"],
+        )
+
         self.expected_path_overhead = pd.DataFrame(
-            data=np.zeros(shape=(index_len, len(col_names))),
-            index=pd.MultiIndex.from_product(
-                iterables=two_level_index, names=["thread_count", "run_mode"]
+            data=np.zeros(
+                shape=(math.prod(expected_path_overhead_index.levshape), len(col_names))
             ),
+            index=expected_path_overhead_index,
             columns=col_names,
         )
-        print("\nexpected_path_overhead dataframe:\n", self.expected_path_overhead)
         self.zero_path_intervals = nested_dict()
-        self.zero_path_intervals[StateCat.TEST_NUM] = 0
-
-        # SYNC
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC][
-            IntervalPath.CREATE
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC][
-            IntervalPath.START
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC][
-            IntervalPath.THROTTLE_ARRIVAL
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC][
-            IntervalPath.THROTTLE_SEND
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC][
-            IntervalPath.TARGET_ARRIVAL
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC][
-            IntervalPath.TARGET_RETURN
-        ] = 0.0
-
-        # SYNC_CONVERT
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC_CONVERT][
-            IntervalPath.CREATE
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC_CONVERT][
-            IntervalPath.START
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC_CONVERT][
-            IntervalPath.THROTTLE_ARRIVAL
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC_CONVERT][
-            IntervalPath.THROTTLE_SEND
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC_CONVERT][
-            IntervalPath.TARGET_ARRIVAL
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.SYNC_CONVERT][
-            IntervalPath.TARGET_RETURN
-        ] = 0.0
-
-        # ASYNC
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.ASYNC][
-            IntervalPath.CREATE
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.ASYNC][
-            IntervalPath.START
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.ASYNC][
-            IntervalPath.THROTTLE_ARRIVAL
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.ASYNC][
-            IntervalPath.THROTTLE_SEND
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.ASYNC][
-            IntervalPath.TARGET_ARRIVAL
-        ] = 0.0
-        self.zero_path_intervals[StateCat.ZERO_PATH][RunMode.ASYNC][
-            IntervalPath.TARGET_RETURN
-        ] = 0.0
-
-        # RESULTS
-        #     {
-        #         StateCat.TEST_NUM: 0,
-        #         StateCat.ZERO_PATH: {
-        #             RunMode.SYNC: {
-        #                 IntervalPath.CREATE: 0.0,
-        #                 IntervalPath.START: 0.0,
-        #                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
-        #                 IntervalPath.THROTTLE_SEND: 0.0,
-        #                 IntervalPath.TARGET_ARRIVAL: 0.0,
-        #                 IntervalPath.TARGET_RETURN: 0.0,
-        #             },
-        #             RunMode.SYNC_CONVERT: {
-        #                 IntervalPath.CREATE: 0.0,
-        #                 IntervalPath.START: 0.0,
-        #                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
-        #                 IntervalPath.THROTTLE_SEND: 0.0,
-        #                 IntervalPath.TARGET_ARRIVAL: 0.0,
-        #                 IntervalPath.TARGET_RETURN: 0.0,
-        #             },
-        #             RunMode.ASYNC: {
-        #                 IntervalPath.CREATE: 0.0,
-        #                 IntervalPath.START: 0.0,
-        #                 IntervalPath.THROTTLE_ARRIVAL: 0.0,
-        #                 IntervalPath.THROTTLE_SEND: 0.0,
-        #                 IntervalPath.TARGET_ARRIVAL: 0.0,
-        #                 IntervalPath.TARGET_RETURN: 0.0,
-        #             },
-        #         },
-        #         StateCat.RESULTS: {
-        #             0: {
-        #                 IntervalPath.CREATE: {
-        #                     IntervalCat.EXPECTED: 0.0,
-        #                     IntervalCat.ACTUAL: 0.0,
-        #                     IntervalCat.DIFF: 0.0,
-        #                     IntervalCat.RATIO: 0.0,
-        #                 },
-        #                 IntervalPath.START: {
-        #                     IntervalCat.EXPECTED: 0.0,
-        #                     IntervalCat.ACTUAL: 0.0,
-        #                     IntervalCat.DIFF: 0.0,
-        #                     IntervalCat.RATIO: 0.0,
-        #                 },
-        #                 IntervalPath.THROTTLE_ARRIVAL: {
-        #                     IntervalCat.EXPECTED: 0.0,
-        #                     IntervalCat.ACTUAL: 0.0,
-        #                     IntervalCat.DIFF: 0.0,
-        #                     IntervalCat.RATIO: 0.0,
-        #                 },
-        #                 IntervalPath.THROTTLE_SEND: {
-        #                     IntervalCat.EXPECTED: 0.0,
-        #                     IntervalCat.ACTUAL: 0.0,
-        #                     IntervalCat.DIFF: 0.0,
-        #                     IntervalCat.RATIO: 0.0,
-        #                 },
-        #                 IntervalPath.TARGET_ARRIVAL: {
-        #                     IntervalCat.EXPECTED: 0.0,
-        #                     IntervalCat.ACTUAL: 0.0,
-        #                     IntervalCat.DIFF: 0.0,
-        #                     IntervalCat.RATIO: 0.0,
-        #                 },
-        #                 IntervalPath.TARGET_RETURN: {
-        #                     IntervalCat.EXPECTED: 0.0,
-        #                     IntervalCat.ACTUAL: 0.0,
-        #                     IntervalCat.DIFF: 0.0,
-        #                     IntervalCat.RATIO: 0.0,
-        #                 },
-        #             }
-        #         },
-        #     },
-        # )
+        self.request_num: int = 0
 
 
 @pytest.fixture(scope="session")
-def test_intervals_state() -> ZeroDelayIntervals:
+def path_interval_metrics() -> PathIntervalMetrics:
     """Used to pass the global SharedState to test cases.
 
     Returns:
         The set of intervals to use for zero delay path values.
 
     """
-    return ZeroDelayIntervals()
+    return PathIntervalMetrics()
 
 
 ########################################################################

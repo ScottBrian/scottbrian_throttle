@@ -49,10 +49,10 @@ from scottbrian_throttle.throttle_blocks import Throttle
 from .conftest import (
     IntervalCat,
     IntervalPath,
+    PathIntervalMetrics,
     RunMode,
     StateCat,
     ThreadCount,
-    ZeroDelayIntervals,
 )
 
 ########################################################################
@@ -820,13 +820,13 @@ class TestThrottle:
         self,
         throttle_mode_arg: RunMode,
         thread_count_arg: ThreadCount,
-        test_intervals_state: ZeroDelayIntervals,
+        path_interval_metrics: PathIntervalMetrics,
     ) -> None:
         """Method to start throttle tests.
 
         Args:
             throttle_mode_arg: sync or async
-            test_intervals_state: set of zero delay intervals
+            path_interval_metrics: zero delay intervals and metrics
 
         """
         send_interval = 0.0
@@ -840,7 +840,7 @@ class TestThrottle:
             request_style=RequestStyle.NO_ARGS,
             num_reqs_to_do=num_reqs_to_do,
             establish_intervals=True,
-            zero_delay_intervals=test_intervals_state,
+            path_interval_metrics=path_interval_metrics,
             thread_count=thread_count_arg,
         )
 
@@ -853,7 +853,7 @@ class TestThrottle:
         self,
         throttle_mode_arg: RunMode,
         request_style_arg: RequestStyle,
-        test_intervals_state: ZeroDelayIntervals,
+        path_interval_metrics: PathIntervalMetrics,
     ) -> None:
         """Method to start throttle tests.
 
@@ -863,7 +863,6 @@ class TestThrottle:
             test_intervals_state: intervals for zero delay paths
 
         """
-        test_intervals_state.zero_path_intervals[StateCat.TEST_NUM] += 1
         # gc.disable()
         send_interval = 0.0
         self.throttle_router(
@@ -872,7 +871,7 @@ class TestThrottle:
             bucket_size=1,
             send_interval=send_interval,
             request_style=request_style_arg,
-            zero_delay_intervals=test_intervals_state,
+            path_interval_metrics=path_interval_metrics,
         )
         # gc.enable()
 
@@ -888,7 +887,7 @@ class TestThrottle:
         reqs_per_sec_arg: float,
         bucket_size_arg: float,
         send_interval_mult_arg: float,
-        test_intervals_state: ZeroDelayIntervals,
+        path_interval_metrics: PathIntervalMetrics,
     ) -> None:
         """Method to start throttle tests.
 
@@ -902,7 +901,6 @@ class TestThrottle:
             test_intervals_state: set of zero delay intervals
 
         """
-        test_intervals_state.zero_path_intervals[StateCat.TEST_NUM] += 1
         send_interval = (1 / reqs_per_sec_arg) * send_interval_mult_arg
         logger.debug(
             f"test_throttle_multi_threads1 entered: {str(throttle_mode_arg)=}, "
@@ -917,7 +915,7 @@ class TestThrottle:
             request_style=RequestStyle.POS_1,
             thread_count=thread_count_1_arg,
             num_reqs_to_do=8,
-            zero_delay_intervals=test_intervals_state,
+            path_interval_metrics=path_interval_metrics,
         )
 
     ####################################################################
@@ -932,7 +930,7 @@ class TestThrottle:
         reqs_per_sec_arg: float,
         bucket_size_arg: float,
         send_interval_mult_arg: float,
-        test_intervals_state: ZeroDelayIntervals,
+        path_interval_metrics: PathIntervalMetrics,
     ) -> None:
         """Method to start throttle tests.
 
@@ -946,7 +944,6 @@ class TestThrottle:
             test_intervals_state: set of zero delay intervals
 
         """
-        test_intervals_state.zero_path_intervals[StateCat.TEST_NUM] += 1
         send_interval = (1 / reqs_per_sec_arg) * send_interval_mult_arg
         self.throttle_router(
             reqs_per_sec=reqs_per_sec_arg,
@@ -956,7 +953,7 @@ class TestThrottle:
             request_style=RequestStyle.POS_1,
             thread_count=thread_count_2_arg,
             num_reqs_to_do=16,
-            zero_delay_intervals=test_intervals_state,
+            path_interval_metrics=path_interval_metrics,
         )
 
     ####################################################################
@@ -1003,7 +1000,7 @@ class TestThrottle:
         bucket_size: float,
         send_interval: float,
         request_style: RequestStyle,
-        zero_delay_intervals: ZeroDelayIntervals,
+        path_interval_metrics: PathIntervalMetrics,
         thread_count: ThreadCount = ThreadCount.ZERO,
         num_reqs_to_do: int = 8,
         establish_intervals: bool = False,
@@ -1020,7 +1017,7 @@ class TestThrottle:
             num_reqs_to_do: number of requests to do per thread
             establish_intervals: If True, make all send intervals and
                 targ delay intervals 0
-            zero_delay_intervals: intervals to use for zero delay paths
+            path_interval_metrics: intervals to use for zero delay paths
 
         """
         logger.debug(
@@ -1066,7 +1063,7 @@ class TestThrottle:
             t_throttle=a_throttle,
             thread_count=thread_count,
             establish_intervals=establish_intervals,
-            zero_delay_intervals=zero_delay_intervals,
+            path_interval_metrics=path_interval_metrics,
         )
 
         ################################################################
@@ -1079,46 +1076,44 @@ class TestThrottle:
             logger.debug("throttle_router making requests")
             self.make_reqs(request_validator, request_style, targ_delay_intervals)
             logger.debug("throttle_router validating series")
-            request_validator.validate_series()  # validate for the series
+        elif throttle_mode == RunMode.SYNC:
+            logger.debug("throttle_router creating threads")
+            with concurrent.futures.ThreadPoolExecutor() as executor:
+                _ = [
+                    executor.submit(
+                        self.make_multi_reqs,
+                        request_validator,
+                        send_intervals,
+                        targ_delay_intervals,
+                        thread_idx,
+                    )
+                    for thread_idx in range(thread_count.value)
+                ]
         else:
-            if throttle_mode == RunMode.SYNC:
-                logger.debug("throttle_router creating threads")
-                with concurrent.futures.ThreadPoolExecutor() as executor:
-                    _ = [
-                        executor.submit(
-                            self.make_multi_reqs,
-                            request_validator,
-                            send_intervals,
-                            targ_delay_intervals,
-                            thread_idx,
+            logger.debug("throttle_router running asyncio tasks")
+
+            async def main_loop() -> None:
+                async with asyncio.TaskGroup() as tg:
+                    results = [
+                        tg.create_task(
+                            self.async_make_multi_reqs(
+                                request_validator,
+                                send_intervals,
+                                targ_delay_intervals,
+                                thread_idx,
+                            ),
                         )
                         for thread_idx in range(thread_count.value)
                     ]
-            else:
-                logger.debug("throttle_router running asyncio tasks")
+                logger.debug(
+                    "throttle_router asyncio results: "
+                    f"{[result.result() for result in results]}",
+                )
 
-                async def main_loop() -> None:
-                    async with asyncio.TaskGroup() as tg:
-                        results = [
-                            tg.create_task(
-                                self.async_make_multi_reqs(
-                                    request_validator,
-                                    send_intervals,
-                                    targ_delay_intervals,
-                                    thread_idx,
-                                ),
-                            )
-                            for thread_idx in range(thread_count.value)
-                        ]
-                    logger.debug(
-                        "throttle_router asyncio results: "
-                        f"{[result.result() for result in results]}",
-                    )
+            asyncio.run(main_loop())
 
-                asyncio.run(main_loop())
-
-            logger.debug("throttle_router validating series")
-            request_validator.validate_series()
+        logger.debug("throttle_router validating series")
+        request_validator.validate_series()
 
         logger.debug("throttle_router exiting")
 
@@ -1497,7 +1492,7 @@ class TestPieThrottle:
         self,
         throttle_mode_arg: RunMode,
         request_style_arg: RequestStyle,
-        test_intervals_state: ZeroDelayIntervals,
+        path_interval_metrics: PathIntervalMetrics,
     ) -> None:
         """Method to start throttle tests.
 
@@ -1507,7 +1502,6 @@ class TestPieThrottle:
             test_intervals_state: set of zero delay intervals
 
         """
-        test_intervals_state.zero_path_intervals[StateCat.TEST_NUM] += 1
         ################################################################
         # Instantiate Request Validator
         ################################################################
@@ -1539,7 +1533,7 @@ class TestPieThrottle:
             total_requests=num_reqs_to_do,
             send_interval=send_interval,
             send_intervals=send_intervals,
-            zero_delay_intervals=test_intervals_state,
+            path_interval_metrics=path_interval_metrics,
         )
 
         ################################################################
@@ -1601,7 +1595,7 @@ class TestPieThrottle:
         reqs_per_sec_arg: float,
         bucket_size_arg: float,
         send_interval_mult_arg: float,
-        test_intervals_state: ZeroDelayIntervals,
+        path_interval_metrics: PathIntervalMetrics,
     ) -> None:
         """Method to start throttle tests.
 
@@ -1614,7 +1608,6 @@ class TestPieThrottle:
             test_intervals_state: set of zero delay intervals
 
         """
-        test_intervals_state.zero_path_intervals[StateCat.TEST_NUM] += 1
         ################################################################
         # Instantiate Request Validator
         ################################################################
@@ -1680,7 +1673,7 @@ class TestPieThrottle:
             send_interval=send_interval,
             send_intervals=send_intervals,
             t_throttle=t_throttle,
-            zero_delay_intervals=test_intervals_state,
+            path_interval_metrics=path_interval_metrics,
         )
         ################################################################
         # Invoke the functions
@@ -1732,7 +1725,7 @@ class TestPieThrottle:
         bucket_size_arg: float,
         send_interval_mult_arg: float,
         thread_count_3_arg: ThreadCount,
-        test_intervals_state: ZeroDelayIntervals,
+        path_interval_metrics: PathIntervalMetrics,
     ) -> None:
         """Method to start throttle tests.
 
@@ -1747,7 +1740,6 @@ class TestPieThrottle:
             test_intervals_state: set of zero delay intervals
 
         """
-        test_intervals_state.zero_path_intervals[StateCat.TEST_NUM] += 1
         ################################################################
         # Instantiate Request Validator
         ################################################################
@@ -1791,7 +1783,7 @@ class TestPieThrottle:
                 total_requests=total_requests,
                 send_interval=send_interval,
                 send_intervals=send_intervals,
-                zero_delay_intervals=test_intervals_state,
+                path_interval_metrics=path_interval_metrics,
             )
 
             ############################################################
@@ -2275,7 +2267,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         total_requests: int,
         send_interval: float,
         send_intervals: list[float],
-        zero_delay_intervals: ZeroDelayIntervals,
+        path_interval_metrics: PathIntervalMetrics,
         t_throttle: Throttle = None,  # type: ignore[assignment]
         thread_count: ThreadCount = ThreadCount.ZERO,
         establish_intervals: bool = False,
@@ -2295,7 +2287,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             establish_intervals: if True, the validate results needs to
                 collect the intervals and store them for the remaining
                 tests to use as baseline intervals
-            zero_delay_intervals: intervlas to use for zero delay paths
+            path_interval_metrics: intervlas to use for zero delay paths
 
         """
         self.t_throttle = t_throttle
@@ -2306,7 +2298,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.send_interval = send_interval
         self.send_intervals = send_intervals
         self.establish_intervals = establish_intervals
-        self.zero_delay_intervals = zero_delay_intervals
+        self.path_interval_metrics = path_interval_metrics
 
         # Single request item passed to exit. We need this
         # to be able to test an exit without args (i.e., request0)
@@ -2401,7 +2393,6 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ####################################################################
     def validate_series(self) -> None:  # ruff: ignore[too-many-locals, too-many-statements]
         """Validate the requests."""
-        logger.debug(f"validate_series: {self=}, {id(self)=}")
         assert 0 < self.total_requests
         assert len(self.request_items) == self.total_requests
 
@@ -2409,6 +2400,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         for idx, request_item in enumerate(self.request_items):
             assert idx == request_item.arrival_idx
 
+        if not self.establish_intervals:
+            self.path_interval_metrics.request_num += 1
         ################################################################
         # calculate the request intervals
         ################################################################
@@ -2489,7 +2482,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         """
         flowers(
             f"Request Interval Times for Request: "
-            f"{self.zero_delay_intervals.zero_path_intervals[StateCat.TEST_NUM]}"
+            f"{self.path_interval_metrics.request_num}"
         )
 
         max_diffs = MaxDiffs()
@@ -2712,12 +2705,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             "|    target_return |"
         )
 
-        request_num = self.zero_delay_intervals.zero_path_intervals[StateCat.TEST_NUM]
-
         ################################################################
         # create
         ################################################################
-        for test_num in range(1, request_num + 1):
+        for test_num in range(1, self.path_interval_metrics.request_num + 1):
             # build line 0
             print(
                 f"\n      {test_num=:4.0f} : "
@@ -2730,42 +2721,42 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             )
 
             create_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.CREATE][IntervalCat.EXPECTED]
                 * NS_2_SECS
             )
 
             start_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.START][IntervalCat.EXPECTED]
                 * NS_2_SECS
             )
 
             t_arr_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.THROTTLE_ARRIVAL][IntervalCat.EXPECTED]
                 * NS_2_SECS
             )
 
             t_send_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.THROTTLE_SEND][IntervalCat.EXPECTED]
                 * NS_2_SECS
             )
 
             targ_arr_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.TARGET_ARRIVAL][IntervalCat.EXPECTED]
                 * NS_2_SECS
             )
 
             targ_ret_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.TARGET_RETURN][IntervalCat.EXPECTED]
                 * NS_2_SECS
@@ -2785,42 +2776,42 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             # build line 2
 
             create_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.CREATE][IntervalCat.ACTUAL]
                 * NS_2_SECS
             )
 
             start_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.START][IntervalCat.ACTUAL]
                 * NS_2_SECS
             )
 
             t_arr_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.THROTTLE_ARRIVAL][IntervalCat.ACTUAL]
                 * NS_2_SECS
             )
 
             t_send_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.THROTTLE_SEND][IntervalCat.ACTUAL]
                 * NS_2_SECS
             )
 
             targ_arr_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.TARGET_ARRIVAL][IntervalCat.ACTUAL]
                 * NS_2_SECS
             )
 
             targ_ret_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.TARGET_RETURN][IntervalCat.ACTUAL]
                 * NS_2_SECS
@@ -2839,42 +2830,42 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             # build line 3
 
             create_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.CREATE][IntervalCat.DIFF]
                 * NS_2_SECS
             )
 
             start_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.START][IntervalCat.DIFF]
                 * NS_2_SECS
             )
 
             t_arr_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.THROTTLE_ARRIVAL][IntervalCat.DIFF]
                 * NS_2_SECS
             )
 
             t_send_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.THROTTLE_SEND][IntervalCat.DIFF]
                 * NS_2_SECS
             )
 
             targ_arr_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.TARGET_ARRIVAL][IntervalCat.DIFF]
                 * NS_2_SECS
             )
 
             targ_ret_val = (
-                self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
+                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
                     test_num
                 ][IntervalPath.TARGET_RETURN][IntervalCat.DIFF]
                 * NS_2_SECS
@@ -2892,27 +2883,27 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
             # build line 4
 
-            create_val = self.zero_delay_intervals.zero_path_intervals[
+            create_val = self.path_interval_metrics.zero_path_intervals[
                 StateCat.RESULTS
             ][test_num][IntervalPath.CREATE][IntervalCat.RATIO]
 
-            start_val = self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
-                test_num
-            ][IntervalPath.START][IntervalCat.RATIO]
+            start_val = self.path_interval_metrics.zero_path_intervals[
+                StateCat.RESULTS
+            ][test_num][IntervalPath.START][IntervalCat.RATIO]
 
-            t_arr_val = self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
-                test_num
-            ][IntervalPath.THROTTLE_ARRIVAL][IntervalCat.RATIO]
+            t_arr_val = self.path_interval_metrics.zero_path_intervals[
+                StateCat.RESULTS
+            ][test_num][IntervalPath.THROTTLE_ARRIVAL][IntervalCat.RATIO]
 
-            t_send_val = self.zero_delay_intervals.zero_path_intervals[
+            t_send_val = self.path_interval_metrics.zero_path_intervals[
                 StateCat.RESULTS
             ][test_num][IntervalPath.THROTTLE_SEND][IntervalCat.RATIO]
 
-            targ_arr_val = self.zero_delay_intervals.zero_path_intervals[
+            targ_arr_val = self.path_interval_metrics.zero_path_intervals[
                 StateCat.RESULTS
             ][test_num][IntervalPath.TARGET_ARRIVAL][IntervalCat.RATIO]
 
-            targ_ret_val = self.zero_delay_intervals.zero_path_intervals[
+            targ_ret_val = self.path_interval_metrics.zero_path_intervals[
                 StateCat.RESULTS
             ][test_num][IntervalPath.TARGET_RETURN][IntervalCat.RATIO]
 
@@ -3012,14 +3003,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             ############################################################
             prev_request_item = self.get_same_thread_prev_request_item(request_item)
             if prev_request_item:  # if previous item was found
-                # request_item.create_times.set_values(
-                #     expected_interval_ns=self.zero_delay_intervals.zero_path_intervals[
-                #         StateCat.ZERO_PATH
-                #     ][self.throttle_mode][IntervalPath.CREATE],
-                #     other_item=prev_request_item.target_return_times,
-                # )
                 request_item.create_times.set_values(
-                    expected_interval_ns=self.zero_delay_intervals.expected_path_overhead.loc[
+                    expected_interval_ns=self.path_interval_metrics.expected_path_overhead.loc[
                         (self.thread_count, self.throttle_mode), IntervalPath.CREATE
                     ],
                     other_item=prev_request_item.target_return_times,
@@ -3034,7 +3019,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             ############################################################
             request_item.start_times.set_values(
                 expected_interval_ns=request_item.pause_delay_ns
-                + self.zero_delay_intervals.expected_path_overhead.loc[
+                + self.path_interval_metrics.expected_path_overhead.loc[
                     (self.thread_count, self.throttle_mode), IntervalPath.START
                 ],
                 other_item=request_item.create_times,
@@ -3051,7 +3036,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 )
             request_item.throttle_arrival_times.set_values(
                 expected_interval_ns=request_item.lock_delay_ns
-                + self.zero_delay_intervals.expected_path_overhead.loc[
+                + self.path_interval_metrics.expected_path_overhead.loc[
                     (self.thread_count, self.throttle_mode),
                     IntervalPath.THROTTLE_ARRIVAL,
                 ],
@@ -3099,7 +3084,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
             request_item.throttle_send_times.set_values(
                 expected_interval_ns=request_item.expected_throttle_delay_ns
-                + self.zero_delay_intervals.expected_path_overhead.loc[
+                + self.path_interval_metrics.expected_path_overhead.loc[
                     (self.thread_count, self.throttle_mode),
                     IntervalPath.THROTTLE_SEND,
                 ],
@@ -3110,7 +3095,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             # Target Arrival
             ############################################################
             request_item.target_arrival_times.set_values(
-                expected_interval_ns=self.zero_delay_intervals.expected_path_overhead.loc[
+                expected_interval_ns=self.path_interval_metrics.expected_path_overhead.loc[
                     (self.thread_count, self.throttle_mode), IntervalPath.TARGET_ARRIVAL
                 ],
                 other_item=request_item.throttle_send_times,
@@ -3121,7 +3106,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             ############################################################
             request_item.target_return_times.set_values(
                 expected_interval_ns=request_item.target_delay_time_ns
-                + self.zero_delay_intervals.expected_path_overhead.loc[
+                + self.path_interval_metrics.expected_path_overhead.loc[
                     (self.thread_count, self.throttle_mode), IntervalPath.TARGET_RETURN
                 ],
                 other_item=request_item.target_arrival_times,
@@ -3302,44 +3287,43 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ####################################################################
     def process_total_run_mean_intervals(self) -> None:
 
-        request_num = self.zero_delay_intervals.zero_path_intervals[StateCat.TEST_NUM]
         ################################################################
         # create
         ################################################################
-        for test_num in range(1, request_num + 1):
+        for test_num in range(1, self.path_interval_metrics.request_num + 1):
             ############################################################
             # create
             ############################################################
             self.total_run_create_mean_intervals.sum_expected_interval_ns += (
-                self.zero_delay_intervals.zero_path_intervals
+                self.path_interval_metrics.zero_path_intervals
             )[StateCat.RESULTS][test_num][IntervalPath.CREATE][IntervalCat.EXPECTED]
 
             self.total_run_create_mean_intervals.sum_actual_interval_ns += (
-                self.zero_delay_intervals.zero_path_intervals
+                self.path_interval_metrics.zero_path_intervals
             )[StateCat.RESULTS][test_num][IntervalPath.CREATE][IntervalCat.ACTUAL]
 
             ############################################################
             # start
             ############################################################
             self.total_run_start_mean_intervals.sum_expected_interval_ns += (
-                self.zero_delay_intervals.zero_path_intervals
+                self.path_interval_metrics.zero_path_intervals
             )[StateCat.RESULTS][test_num][IntervalPath.START][IntervalCat.EXPECTED]
 
             self.total_run_start_mean_intervals.sum_actual_interval_ns += (
-                self.zero_delay_intervals.zero_path_intervals
+                self.path_interval_metrics.zero_path_intervals
             )[StateCat.RESULTS][test_num][IntervalPath.START][IntervalCat.ACTUAL]
 
             ############################################################
             # throttle arrival
             ############################################################
             self.total_run_throttle_arrival_mean_intervals.sum_expected_interval_ns += (
-                self.zero_delay_intervals.zero_path_intervals
+                self.path_interval_metrics.zero_path_intervals
             )[StateCat.RESULTS][test_num][IntervalPath.THROTTLE_ARRIVAL][
                 IntervalCat.EXPECTED
             ]
 
             self.total_run_throttle_arrival_mean_intervals.sum_actual_interval_ns += (
-                self.zero_delay_intervals.zero_path_intervals
+                self.path_interval_metrics.zero_path_intervals
             )[StateCat.RESULTS][test_num][IntervalPath.THROTTLE_ARRIVAL][
                 IntervalCat.ACTUAL
             ]
@@ -3348,13 +3332,13 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             # throttle send
             ############################################################
             self.total_run_throttle_send_mean_intervals.sum_expected_interval_ns += (
-                self.zero_delay_intervals.zero_path_intervals
+                self.path_interval_metrics.zero_path_intervals
             )[StateCat.RESULTS][test_num][IntervalPath.THROTTLE_SEND][
                 IntervalCat.EXPECTED
             ]
 
             self.total_run_throttle_send_mean_intervals.sum_actual_interval_ns += (
-                self.zero_delay_intervals.zero_path_intervals
+                self.path_interval_metrics.zero_path_intervals
             )[StateCat.RESULTS][test_num][IntervalPath.THROTTLE_SEND][
                 IntervalCat.ACTUAL
             ]
@@ -3363,13 +3347,13 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             # target arrival
             ############################################################
             self.total_run_target_arrival_mean_intervals.sum_expected_interval_ns += (
-                self.zero_delay_intervals.zero_path_intervals
+                self.path_interval_metrics.zero_path_intervals
             )[StateCat.RESULTS][test_num][IntervalPath.TARGET_ARRIVAL][
                 IntervalCat.EXPECTED
             ]
 
             self.total_run_target_arrival_mean_intervals.sum_actual_interval_ns += (
-                self.zero_delay_intervals.zero_path_intervals
+                self.path_interval_metrics.zero_path_intervals
             )[StateCat.RESULTS][test_num][IntervalPath.TARGET_ARRIVAL][
                 IntervalCat.ACTUAL
             ]
@@ -3378,25 +3362,35 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             # target return
             ############################################################
             self.total_run_target_return_mean_intervals.sum_expected_interval_ns += (
-                self.zero_delay_intervals.zero_path_intervals
+                self.path_interval_metrics.zero_path_intervals
             )[StateCat.RESULTS][test_num][IntervalPath.TARGET_RETURN][
                 IntervalCat.EXPECTED
             ]
 
             self.total_run_target_return_mean_intervals.sum_actual_interval_ns += (
-                self.zero_delay_intervals.zero_path_intervals
+                self.path_interval_metrics.zero_path_intervals
             )[StateCat.RESULTS][test_num][IntervalPath.TARGET_RETURN][
                 IntervalCat.ACTUAL
             ]
 
-        self.total_run_create_mean_intervals.set_values(num_values=request_num)
-        self.total_run_start_mean_intervals.set_values(num_values=request_num)
-        self.total_run_throttle_arrival_mean_intervals.set_values(
-            num_values=request_num
+        self.total_run_create_mean_intervals.set_values(
+            num_values=self.path_interval_metrics.request_num
         )
-        self.total_run_throttle_send_mean_intervals.set_values(num_values=request_num)
-        self.total_run_target_arrival_mean_intervals.set_values(num_values=request_num)
-        self.total_run_target_return_mean_intervals.set_values(num_values=request_num)
+        self.total_run_start_mean_intervals.set_values(
+            num_values=self.path_interval_metrics.request_num
+        )
+        self.total_run_throttle_arrival_mean_intervals.set_values(
+            num_values=self.path_interval_metrics.request_num
+        )
+        self.total_run_throttle_send_mean_intervals.set_values(
+            num_values=self.path_interval_metrics.request_num
+        )
+        self.total_run_target_arrival_mean_intervals.set_values(
+            num_values=self.path_interval_metrics.request_num
+        )
+        self.total_run_target_return_mean_intervals.set_values(
+            num_values=self.path_interval_metrics.request_num
+        )
 
     ####################################################################
     # save_results
@@ -3406,28 +3400,27 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         stats: MeanIntervals,
         path: IntervalPath,
     ) -> None:
-        request_num = self.zero_delay_intervals.zero_path_intervals[StateCat.TEST_NUM]
 
-        self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][request_num][
-            path
-        ][IntervalCat.EXPECTED] = stats.mean_expected_interval_ns
+        self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
+            self.path_interval_metrics.request_num
+        ][path][IntervalCat.EXPECTED] = stats.mean_expected_interval_ns
 
-        self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][request_num][
-            path
-        ][IntervalCat.ACTUAL] = stats.mean_actual_interval_ns
+        self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
+            self.path_interval_metrics.request_num
+        ][path][IntervalCat.ACTUAL] = stats.mean_actual_interval_ns
 
-        self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][request_num][
-            path
-        ][IntervalCat.DIFF] = stats.interval_diff_ns
+        self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
+            self.path_interval_metrics.request_num
+        ][path][IntervalCat.DIFF] = stats.interval_diff_ns
 
-        self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][request_num][
-            path
-        ][IntervalCat.RATIO] = stats.interval_diff_ratio
+        self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
+            self.path_interval_metrics.request_num
+        ][path][IntervalCat.RATIO] = stats.interval_diff_ratio
 
-        # print(f"*** save results: {request_num=}, {path=}")
+        # print(f"*** save results: {self.path_interval_metrics.request_num=}, {path=}")
         # print(
-        #     self.zero_delay_intervals.zero_path_intervals[StateCat.RESULTS][
-        #         request_num
+        #     self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
+        #         self.path_interval_metrics.request_num
         #     ][path]
         # )
 
@@ -3439,80 +3432,48 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         # create
         ################################################################
-        self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
-            self.throttle_mode
-        ][IntervalPath.CREATE] = self.create_mean_intervals.mean_actual_interval_ns
-
-        self.zero_delay_intervals.expected_path_overhead.loc[
+        self.path_interval_metrics.expected_path_overhead.loc[
             (self.thread_count, self.throttle_mode), IntervalPath.CREATE
         ] = self.create_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # start
         ################################################################
-        self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
-            self.throttle_mode
-        ][IntervalPath.START] = self.start_mean_intervals.mean_actual_interval_ns
-
-        self.zero_delay_intervals.expected_path_overhead.loc[
+        self.path_interval_metrics.expected_path_overhead.loc[
             (self.thread_count, self.throttle_mode), IntervalPath.START
         ] = self.start_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # throttle arrival
         ################################################################
-        self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
-            self.throttle_mode
-        ][
-            IntervalPath.THROTTLE_ARRIVAL
-        ] = self.throttle_arrival_mean_intervals.mean_actual_interval_ns
-
-        self.zero_delay_intervals.expected_path_overhead.loc[
+        self.path_interval_metrics.expected_path_overhead.loc[
             (self.thread_count, self.throttle_mode), IntervalPath.THROTTLE_ARRIVAL
         ] = self.throttle_arrival_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # throttle send
         ################################################################
-        self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
-            self.throttle_mode
-        ][
-            IntervalPath.THROTTLE_SEND
-        ] = self.throttle_send_mean_intervals.mean_actual_interval_ns
-
-        self.zero_delay_intervals.expected_path_overhead.loc[
+        self.path_interval_metrics.expected_path_overhead.loc[
             (self.thread_count, self.throttle_mode), IntervalPath.THROTTLE_SEND
         ] = self.throttle_send_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # target arrival
         ################################################################
-        self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
-            self.throttle_mode
-        ][
-            IntervalPath.TARGET_ARRIVAL
-        ] = self.target_arrival_mean_intervals.mean_actual_interval_ns
-
-        self.zero_delay_intervals.expected_path_overhead.loc[
+        self.path_interval_metrics.expected_path_overhead.loc[
             (self.thread_count, self.throttle_mode), IntervalPath.TARGET_ARRIVAL
         ] = self.target_arrival_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # target return
         ################################################################
-        self.zero_delay_intervals.zero_path_intervals[StateCat.ZERO_PATH][
-            self.throttle_mode
-        ][
-            IntervalPath.TARGET_RETURN
-        ] = self.target_return_mean_intervals.mean_actual_interval_ns
-
-        self.zero_delay_intervals.expected_path_overhead.loc[
+        self.path_interval_metrics.expected_path_overhead.loc[
             (self.thread_count, self.throttle_mode), IntervalPath.TARGET_RETURN
         ] = self.target_return_mean_intervals.mean_actual_interval_ns
 
         print(
             "\nload mean intervals: expected_path_overhead dataframe:\n",
-            self.zero_delay_intervals.expected_path_overhead,
+            self.path_interval_metrics.expected_path_overhead,
         )
 
     ####################################################################
