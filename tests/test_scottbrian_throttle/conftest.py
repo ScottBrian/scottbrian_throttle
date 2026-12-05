@@ -172,8 +172,17 @@ class PathIntervalMetrics:
             index=expected_path_overhead_index,
             columns=col_names,
         )
+
+        self.path_interval_summary = pd.DataFrame(index=pd.MultiIndex.from_product(
+            iterables=[
+                [1],
+                list(IntervalCat),
+            ],
+            names=["test_num", "interval_cat"]),
+            columns=col_names)
+
         self.zero_path_intervals = nested_dict()
-        self.request_num: int = 0
+        self.test_num: int = 0
 
 
 @pytest.fixture(scope="session")

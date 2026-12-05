@@ -14,6 +14,7 @@ import concurrent.futures
 import gc
 import inspect
 import logging
+import math
 import random
 import re
 import threading
@@ -26,11 +27,12 @@ from time import perf_counter_ns
 from typing import Any, Final, ParamSpec, TypeVar, cast
 from unittest.mock import patch
 
-import pytest
-
 ########################################################################
 # Third Party
 ########################################################################
+import numpy as np
+import pandas as pd
+import pytest
 from pydantic import ValidationError
 from scottbrian_utils.diag_msg import get_caller_info
 from scottbrian_utils.entry_trace import etrace
@@ -1057,7 +1059,7 @@ class TestThrottle:
             reqs_per_sec=reqs_per_sec,
             throttle_mode=throttle_mode,
             bucket_size=bucket_size,
-            total_requests=num_reqs_to_do,
+            total_num_requests=num_reqs_to_do,
             send_interval=send_interval,
             send_intervals=send_intervals,
             t_throttle=a_throttle,
@@ -1530,7 +1532,7 @@ class TestPieThrottle:
             reqs_per_sec=reqs_per_sec_arg,
             throttle_mode=throttle_mode_arg,
             bucket_size=1,
-            total_requests=num_reqs_to_do,
+            total_num_requests=num_reqs_to_do,
             send_interval=send_interval,
             send_intervals=send_intervals,
             path_interval_metrics=path_interval_metrics,
@@ -1669,7 +1671,7 @@ class TestPieThrottle:
             reqs_per_sec=reqs_per_sec_arg,
             throttle_mode=throttle_mode_arg,
             bucket_size=bucket_size_arg,
-            total_requests=num_reqs_to_do,
+            total_num_requests=num_reqs_to_do,
             send_interval=send_interval,
             send_intervals=send_intervals,
             t_throttle=t_throttle,
@@ -1780,7 +1782,7 @@ class TestPieThrottle:
                 reqs_per_sec=reqs_per_sec_2_arg,
                 throttle_mode=throttle_mode_arg,
                 bucket_size=bucket_size_arg,
-                total_requests=total_requests,
+                total_num_requests=total_requests,
                 send_interval=send_interval,
                 send_intervals=send_intervals,
                 path_interval_metrics=path_interval_metrics,
@@ -2264,7 +2266,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         reqs_per_sec: float,
         throttle_mode: RunMode,
         bucket_size: float,
-        total_requests: int,
+        total_num_requests: int,
         send_interval: float,
         send_intervals: list[float],
         path_interval_metrics: PathIntervalMetrics,
@@ -2278,7 +2280,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             reqs_per_sec: number of requests per second
             throttle_mode: specifies whether async or sync
             bucket_size: the leaky bucket threshold
-            total_requests: specifies how many requests to make for the
+            total_num_requests: specifies how many requests to make for the
                               test
             send_interval: the interval between sends
             send_intervals: the list of send intervals
@@ -2311,7 +2313,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         # calculate parms
 
-        self.total_requests: int = total_requests
+        self.total_num_requests: int = total_num_requests
 
         self.target_interval = 1 / reqs_per_sec
 
@@ -2336,12 +2338,32 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.total_run_target_arrival_mean_intervals: MeanIntervals = MeanIntervals()
         self.total_run_target_return_mean_intervals: MeanIntervals = MeanIntervals()
 
+        col_names = list(IntervalPath)
+
+        path_intervals_index = pd.MultiIndex.from_product(
+            iterables=[
+                list(range(self.total_num_requests)),
+                list(IntervalCat.EXPECTED, IntervalCat.ACTUAL),
+            ],
+            names=["request_num", "interval_category"],
+        )
+
+        self.path_intervals = pd.DataFrame(
+            data=np.zeros(
+                shape=(math.prod(path_intervals_index.levshape), len(col_names))
+            ),
+            index=path_intervals_index,
+            columns=col_names,
+        )
+
         self.idx = -1
 
     ################################################################
     # set_idx_and_times
     ################################################################
     def set_idx_and_times(self, request_item: RequestItem | None = None) -> RequestItem:
+        # idx is initialized to -1, so following bump makes the first
+        # request idx equal to zero
         self.idx += 1
         if request_item is None:
             request_item = self.request_deque.pop()
@@ -2393,15 +2415,15 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ####################################################################
     def validate_series(self) -> None:  # ruff: ignore[too-many-locals, too-many-statements]
         """Validate the requests."""
-        assert 0 < self.total_requests
-        assert len(self.request_items) == self.total_requests
+        assert 0 < self.total_num_requests
+        assert len(self.request_items) == self.total_num_requests
 
         # ensure that the request items are in order
         for idx, request_item in enumerate(self.request_items):
             assert idx == request_item.arrival_idx
 
         if not self.establish_intervals:
-            self.path_interval_metrics.request_num += 1
+            self.path_interval_metrics.test_num += 1
         ################################################################
         # calculate the request intervals
         ################################################################
@@ -2425,6 +2447,335 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             )
 
         self.idx = -1
+
+    ####################################################################
+    # process_request_items
+    ####################################################################
+    def process_request_items(self) -> None:
+        """Validate the results for sync leaky bucket."""
+        # Calculate the expected times and intervals for each of the
+        # expected and actual times.
+
+        # set the start_times values for the first request
+
+        # set the throttle_arrival_times values for the first request
+        # set the throttle_send_times values for the first request
+        # set the target_arrival_times values for the first request
+        # set the target_return_times values for the first request
+
+        amount_in_bucket_ns = 0.0  # self.target_interval_ns  # init with 1st
+        max_bucket_amount_ns = self.bucket_size * self.target_interval_ns
+
+        for idx, request_item in enumerate(self.request_items):
+            expected_values: list[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            actual_values: list[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            ############################################################
+            # Create
+            ############################################################
+            prev_request_item = self.get_same_thread_prev_request_item(request_item)
+            if prev_request_item:  # if previous item was found
+                request_item.create_times.set_values(
+                    expected_interval_ns=self.path_interval_metrics.expected_path_overhead.loc[
+                        (self.thread_count, self.throttle_mode), IntervalPath.CREATE
+                    ],
+                    other_item=prev_request_item.target_return_times,
+                )
+
+            else:
+                request_item.create_times.set_values(
+                    expected_interval_ns=0.0, other_item=request_item.create_times
+                )
+
+            ############################################################
+            # Start
+            ############################################################
+            request_item.start_times.set_values(
+                expected_interval_ns=request_item.pause_delay_ns
+                + self.path_interval_metrics.expected_path_overhead.loc[
+                    (self.thread_count, self.throttle_mode), IntervalPath.START
+                ],
+                other_item=request_item.create_times,
+            )
+            expected_values[IntervalPath.START.value - 1] = request_item.pause_delay_ns
+
+            ############################################################
+            # Throttle Arrival
+            ############################################################
+            if idx > 0:
+                request_item.lock_delay_ns = max(
+                    0,
+                    self.request_items[idx - 1].target_return_times.actual_time_ns
+                    - request_item.start_times.actual_time_ns,
+                )
+                expected_values[IntervalPath.THROTTLE_ARRIVAL.value - 1] = (
+                    request_item.lock_delay_ns
+                )
+            request_item.throttle_arrival_times.set_values(
+                expected_interval_ns=request_item.lock_delay_ns
+                + self.path_interval_metrics.expected_path_overhead.loc[
+                    (self.thread_count, self.throttle_mode),
+                    IntervalPath.THROTTLE_ARRIVAL,
+                ],
+                other_item=request_item.start_times,
+            )
+
+            ############################################################
+            # Throttle Send
+            ############################################################
+            if idx > 0:
+                interval_ns = self.request_items[
+                    idx
+                ].throttle_arrival_times.actual_time_ns - (
+                    self.request_items[idx - 1].throttle_arrival_times.actual_time_ns
+                )
+            else:
+                interval_ns = 0.0
+
+            amount_in_bucket_ns = max(0, amount_in_bucket_ns - interval_ns)
+
+            if max_bucket_amount_ns - amount_in_bucket_ns < self.target_interval_ns:
+                request_item.expected_throttle_delay_ns = amount_in_bucket_ns - (
+                    max_bucket_amount_ns - self.target_interval_ns
+                )
+
+                # We are calculating the interval from throttle arrival
+                # to throttle arrival. But, the actual interval should
+                # be from the time of send, after the throttle delay
+                # has been done. Note that we add the target interval to
+                # the bucket which will actually exceed the max amount.
+                # The idea is that after the conceptual throttle delay,
+                # the bucket will leak just enough to be full. So, the
+                # end result is that the bucket is accurately accounted
+                # for using the throttle to throttle delay.
+                amount_in_bucket_ns += self.target_interval_ns
+            else:  # there is room in the bucket
+                request_item.expected_throttle_delay_ns = 0
+                amount_in_bucket_ns += self.target_interval_ns
+
+            request_item.expected_request_interval_ns = (
+                request_item.start_times.expected_interval_ns
+                + request_item.expected_throttle_delay_ns
+                + request_item.target_delay_time_ns
+            )
+
+            request_item.throttle_send_times.set_values(
+                expected_interval_ns=request_item.expected_throttle_delay_ns
+                + self.path_interval_metrics.expected_path_overhead.loc[
+                    (self.thread_count, self.throttle_mode),
+                    IntervalPath.THROTTLE_SEND,
+                ],
+                other_item=request_item.throttle_arrival_times,
+            )
+            expected_values[IntervalPath.THROTTLE_SEND.value - 1] = (
+                request_item.expected_throttle_delay_ns
+            )
+
+            ############################################################
+            # Target Arrival
+            ############################################################
+            request_item.target_arrival_times.set_values(
+                expected_interval_ns=self.path_interval_metrics.expected_path_overhead.loc[
+                    (self.thread_count, self.throttle_mode), IntervalPath.TARGET_ARRIVAL
+                ],
+                other_item=request_item.throttle_send_times,
+            )
+
+            ############################################################
+            # Target Return
+            ############################################################
+            request_item.target_return_times.set_values(
+                expected_interval_ns=request_item.target_delay_time_ns
+                + self.path_interval_metrics.expected_path_overhead.loc[
+                    (self.thread_count, self.throttle_mode), IntervalPath.TARGET_RETURN
+                ],
+                other_item=request_item.target_arrival_times,
+            )
+            expected_values[IntervalPath.TARGET_RETURN.value - 1] = (
+                request_item.target_delay_time_ns
+            )
+            zero_path_values = self.path_interval_metrics.expected_path_overhead.loc[
+                (self.thread_count, self.throttle_mode)
+            ].to_numpy()
+
+            summed_values = expected_values + zero_path_values
+
+            self.path_intervals.loc[
+                (request_item.arrival_idx, IntervalCat.EXPECTED)
+            ] = summed_values
+
+            tolerance_ratio = 0.02
+            assert (
+                abs(
+                    request_item.actual_throttle_delay_ns
+                    - request_item.expected_throttle_delay_ns
+                )
+                / self.target_interval_ns
+                < tolerance_ratio
+            )
+
+        self.total_expected_throttle_delay_ns = sum(
+            request_item.expected_throttle_delay_ns
+            for request_item in self.request_items
+        )
+
+        self.total_actual_throttle_delay_ns = sum(
+            request_item.actual_throttle_delay_ns for request_item in self.request_items
+        )
+
+        ################################################################
+        # create
+        ################################################################
+        self.create_mean_intervals.sum_expected_interval_ns = sum(
+            request_item.create_times.expected_interval_ns
+            for request_item in self.request_items
+        )
+        self.create_mean_intervals.sum_actual_interval_ns = sum(
+            request_item.create_times.actual_interval_ns
+            for request_item in self.request_items
+        )
+        self.create_mean_intervals.set_values(num_values=self.total_num_requests)
+
+        self.save_results(stats=self.create_mean_intervals, path=IntervalPath.CREATE)
+
+        self.request_mean_intervals.sum_expected_interval_ns += (
+            self.create_mean_intervals.sum_expected_interval_ns
+        )
+        self.request_mean_intervals.sum_actual_interval_ns += (
+            self.create_mean_intervals.sum_actual_interval_ns
+        )
+
+        ################################################################
+        # start
+        ################################################################
+        self.start_mean_intervals.sum_expected_interval_ns = sum(
+            request_item.start_times.expected_interval_ns
+            for request_item in self.request_items
+        )
+        self.start_mean_intervals.sum_actual_interval_ns = sum(
+            request_item.start_times.actual_interval_ns
+            for request_item in self.request_items
+        )
+        self.start_mean_intervals.set_values(num_values=self.total_num_requests)
+
+        self.save_results(stats=self.start_mean_intervals, path=IntervalPath.START)
+
+        self.request_mean_intervals.sum_expected_interval_ns += (
+            self.start_mean_intervals.sum_expected_interval_ns
+        )
+        self.request_mean_intervals.sum_actual_interval_ns += (
+            self.start_mean_intervals.sum_actual_interval_ns
+        )
+
+        ################################################################
+        # throttle arrival
+        ################################################################
+        self.throttle_arrival_mean_intervals.sum_expected_interval_ns = sum(
+            request_item.throttle_arrival_times.expected_interval_ns
+            for request_item in self.request_items
+        )
+        self.throttle_arrival_mean_intervals.sum_actual_interval_ns = sum(
+            request_item.throttle_arrival_times.actual_interval_ns
+            for request_item in self.request_items
+        )
+        self.throttle_arrival_mean_intervals.set_values(
+            num_values=self.total_num_requests
+        )
+
+        self.save_results(
+            stats=self.throttle_arrival_mean_intervals,
+            path=IntervalPath.THROTTLE_ARRIVAL,
+        )
+
+        self.request_mean_intervals.sum_expected_interval_ns += (
+            self.throttle_arrival_mean_intervals.sum_expected_interval_ns
+        )
+        self.request_mean_intervals.sum_actual_interval_ns += (
+            self.throttle_arrival_mean_intervals.sum_actual_interval_ns
+        )
+
+        ################################################################
+        # throttle send
+        ################################################################
+        self.throttle_send_mean_intervals.sum_expected_interval_ns = sum(
+            request_item.throttle_send_times.expected_interval_ns
+            for request_item in self.request_items
+        )
+        self.throttle_send_mean_intervals.sum_actual_interval_ns = sum(
+            request_item.throttle_send_times.actual_interval_ns
+            for request_item in self.request_items
+        )
+        self.throttle_send_mean_intervals.set_values(num_values=self.total_num_requests)
+
+        self.save_results(
+            stats=self.throttle_send_mean_intervals,
+            path=IntervalPath.THROTTLE_SEND,
+        )
+
+        self.request_mean_intervals.sum_expected_interval_ns += (
+            self.throttle_send_mean_intervals.sum_expected_interval_ns
+        )
+        self.request_mean_intervals.sum_actual_interval_ns += (
+            self.throttle_send_mean_intervals.sum_actual_interval_ns
+        )
+
+        ################################################################
+        # target arrival
+        ################################################################
+        self.target_arrival_mean_intervals.sum_expected_interval_ns = sum(
+            request_item.target_arrival_times.expected_interval_ns
+            for request_item in self.request_items
+        )
+        self.target_arrival_mean_intervals.sum_actual_interval_ns = sum(
+            request_item.target_arrival_times.actual_interval_ns
+            for request_item in self.request_items
+        )
+        self.target_arrival_mean_intervals.set_values(
+            num_values=self.total_num_requests
+        )
+
+        self.save_results(
+            stats=self.target_arrival_mean_intervals,
+            path=IntervalPath.TARGET_ARRIVAL,
+        )
+
+        self.request_mean_intervals.sum_expected_interval_ns += (
+            self.target_arrival_mean_intervals.sum_expected_interval_ns
+        )
+        self.request_mean_intervals.sum_actual_interval_ns += (
+            self.target_arrival_mean_intervals.sum_actual_interval_ns
+        )
+
+        ################################################################
+        # target return
+        ################################################################
+        self.target_return_mean_intervals.sum_expected_interval_ns = sum(
+            request_item.target_return_times.expected_interval_ns
+            for request_item in self.request_items
+        )
+        self.target_return_mean_intervals.sum_actual_interval_ns = sum(
+            request_item.target_return_times.actual_interval_ns
+            for request_item in self.request_items
+        )
+        self.target_return_mean_intervals.set_values(num_values=self.total_num_requests)
+
+        self.save_results(
+            stats=self.target_return_mean_intervals,
+            path=IntervalPath.TARGET_RETURN,
+        )
+
+        self.request_mean_intervals.sum_expected_interval_ns += (
+            self.target_return_mean_intervals.sum_expected_interval_ns
+        )
+        self.request_mean_intervals.sum_actual_interval_ns += (
+            self.target_return_mean_intervals.sum_actual_interval_ns
+        )
+
+        self.request_mean_intervals.set_values(num_values=self.total_num_requests)
+
+        if self.establish_intervals:
+            self.load_mean_intervals()
+        else:
+            self.process_total_run_mean_intervals()
 
     ####################################################################
     # get_same_thread_prev_request_item
@@ -2481,8 +2832,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         """
         flowers(
-            f"Request Interval Times for Request: "
-            f"{self.path_interval_metrics.request_num}"
+            f"Request Interval Times for Request: {self.path_interval_metrics.test_num}"
         )
 
         max_diffs = MaxDiffs()
@@ -2708,7 +3058,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         # create
         ################################################################
-        for test_num in range(1, self.path_interval_metrics.request_num + 1):
+        for test_num in range(1, self.path_interval_metrics.test_num + 1):
             # build line 0
             print(
                 f"\n      {test_num=:4.0f} : "
@@ -2973,316 +3323,6 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         return current_max
 
     ####################################################################
-    # process_request_items
-    ####################################################################
-    def process_request_items(self) -> None:
-        """Validate the results for sync leaky bucket."""
-        # Calculate the expected times and intervals for each of the
-        # expected and actual times.
-
-        # set the start_times values for the first request
-
-        # set the throttle_arrival_times values for the first request
-        # set the throttle_send_times values for the first request
-        # set the target_arrival_times values for the first request
-        # set the target_return_times values for the first request
-
-        amount_in_bucket_ns = 0.0  # self.target_interval_ns  # init with 1st
-        max_bucket_amount_ns = self.bucket_size * self.target_interval_ns
-
-        if self.throttle_mode == RunMode.SYNC:
-            mode_loc = "sync"
-        elif self.throttle_mode == RunMode.SYNC_CONVERT:
-            mode_loc = "sync_convert"
-        else:
-            mode_loc = "async"
-
-        for idx, request_item in enumerate(self.request_items):
-            ############################################################
-            # Create
-            ############################################################
-            prev_request_item = self.get_same_thread_prev_request_item(request_item)
-            if prev_request_item:  # if previous item was found
-                request_item.create_times.set_values(
-                    expected_interval_ns=self.path_interval_metrics.expected_path_overhead.loc[
-                        (self.thread_count, self.throttle_mode), IntervalPath.CREATE
-                    ],
-                    other_item=prev_request_item.target_return_times,
-                )
-            else:
-                request_item.create_times.set_values(
-                    expected_interval_ns=0.0, other_item=request_item.create_times
-                )
-
-            ############################################################
-            # Start
-            ############################################################
-            request_item.start_times.set_values(
-                expected_interval_ns=request_item.pause_delay_ns
-                + self.path_interval_metrics.expected_path_overhead.loc[
-                    (self.thread_count, self.throttle_mode), IntervalPath.START
-                ],
-                other_item=request_item.create_times,
-            )
-
-            ############################################################
-            # Throttle Arrival
-            ############################################################
-            if idx > 0:
-                request_item.lock_delay_ns = max(
-                    0,
-                    self.request_items[idx - 1].target_return_times.actual_time_ns
-                    - request_item.start_times.actual_time_ns,
-                )
-            request_item.throttle_arrival_times.set_values(
-                expected_interval_ns=request_item.lock_delay_ns
-                + self.path_interval_metrics.expected_path_overhead.loc[
-                    (self.thread_count, self.throttle_mode),
-                    IntervalPath.THROTTLE_ARRIVAL,
-                ],
-                other_item=request_item.start_times,
-            )
-
-            ############################################################
-            # Throttle Send
-            ############################################################
-            if idx > 0:
-                interval_ns = self.request_items[
-                    idx
-                ].throttle_arrival_times.actual_time_ns - (
-                    self.request_items[idx - 1].throttle_arrival_times.actual_time_ns
-                )
-            else:
-                interval_ns = 0.0
-
-            amount_in_bucket_ns = max(0, amount_in_bucket_ns - interval_ns)
-
-            if max_bucket_amount_ns - amount_in_bucket_ns < self.target_interval_ns:
-                request_item.expected_throttle_delay_ns = amount_in_bucket_ns - (
-                    max_bucket_amount_ns - self.target_interval_ns
-                )
-
-                # We are calculating the interval from throttle arrival
-                # to throttle arrival. But, the actual interval should
-                # be from the time of send, after the throttle delay
-                # has been done. Note that we add the target interval to
-                # the bucket which will actually exceed the max amount.
-                # The idea is that after the conceptual throttle delay,
-                # the bucket will leak just enough to be full. So, the
-                # end result is that the bucket is accurately accounted
-                # for using the throttle to throttle delay.
-                amount_in_bucket_ns += self.target_interval_ns
-            else:  # there is room in the bucket
-                request_item.expected_throttle_delay_ns = 0
-                amount_in_bucket_ns += self.target_interval_ns
-
-            request_item.expected_request_interval_ns = (
-                request_item.start_times.expected_interval_ns
-                + request_item.expected_throttle_delay_ns
-                + request_item.target_delay_time_ns
-            )
-
-            request_item.throttle_send_times.set_values(
-                expected_interval_ns=request_item.expected_throttle_delay_ns
-                + self.path_interval_metrics.expected_path_overhead.loc[
-                    (self.thread_count, self.throttle_mode),
-                    IntervalPath.THROTTLE_SEND,
-                ],
-                other_item=request_item.throttle_arrival_times,
-            )
-
-            ############################################################
-            # Target Arrival
-            ############################################################
-            request_item.target_arrival_times.set_values(
-                expected_interval_ns=self.path_interval_metrics.expected_path_overhead.loc[
-                    (self.thread_count, self.throttle_mode), IntervalPath.TARGET_ARRIVAL
-                ],
-                other_item=request_item.throttle_send_times,
-            )
-
-            ############################################################
-            # Target Return
-            ############################################################
-            request_item.target_return_times.set_values(
-                expected_interval_ns=request_item.target_delay_time_ns
-                + self.path_interval_metrics.expected_path_overhead.loc[
-                    (self.thread_count, self.throttle_mode), IntervalPath.TARGET_RETURN
-                ],
-                other_item=request_item.target_arrival_times,
-            )
-
-            tolerance_ratio = 0.02
-            assert (
-                abs(
-                    request_item.actual_throttle_delay_ns
-                    - request_item.expected_throttle_delay_ns
-                )
-                / self.target_interval_ns
-                < tolerance_ratio
-            )
-
-        self.total_expected_throttle_delay_ns = sum(
-            request_item.expected_throttle_delay_ns
-            for request_item in self.request_items
-        )
-
-        self.total_actual_throttle_delay_ns = sum(
-            request_item.actual_throttle_delay_ns for request_item in self.request_items
-        )
-
-        ################################################################
-        # create
-        ################################################################
-        self.create_mean_intervals.sum_expected_interval_ns = sum(
-            request_item.create_times.expected_interval_ns
-            for request_item in self.request_items
-        )
-        self.create_mean_intervals.sum_actual_interval_ns = sum(
-            request_item.create_times.actual_interval_ns
-            for request_item in self.request_items
-        )
-        self.create_mean_intervals.set_values(num_values=self.total_requests)
-
-        self.save_results(stats=self.create_mean_intervals, path=IntervalPath.CREATE)
-
-        self.request_mean_intervals.sum_expected_interval_ns += (
-            self.create_mean_intervals.sum_expected_interval_ns
-        )
-        self.request_mean_intervals.sum_actual_interval_ns += (
-            self.create_mean_intervals.sum_actual_interval_ns
-        )
-
-        ################################################################
-        # start
-        ################################################################
-        self.start_mean_intervals.sum_expected_interval_ns = sum(
-            request_item.start_times.expected_interval_ns
-            for request_item in self.request_items
-        )
-        self.start_mean_intervals.sum_actual_interval_ns = sum(
-            request_item.start_times.actual_interval_ns
-            for request_item in self.request_items
-        )
-        self.start_mean_intervals.set_values(num_values=self.total_requests)
-
-        self.save_results(stats=self.start_mean_intervals, path=IntervalPath.START)
-
-        self.request_mean_intervals.sum_expected_interval_ns += (
-            self.start_mean_intervals.sum_expected_interval_ns
-        )
-        self.request_mean_intervals.sum_actual_interval_ns += (
-            self.start_mean_intervals.sum_actual_interval_ns
-        )
-
-        ################################################################
-        # throttle arrival
-        ################################################################
-        self.throttle_arrival_mean_intervals.sum_expected_interval_ns = sum(
-            request_item.throttle_arrival_times.expected_interval_ns
-            for request_item in self.request_items
-        )
-        self.throttle_arrival_mean_intervals.sum_actual_interval_ns = sum(
-            request_item.throttle_arrival_times.actual_interval_ns
-            for request_item in self.request_items
-        )
-        self.throttle_arrival_mean_intervals.set_values(num_values=self.total_requests)
-
-        self.save_results(
-            stats=self.throttle_arrival_mean_intervals,
-            path=IntervalPath.THROTTLE_ARRIVAL,
-        )
-
-        self.request_mean_intervals.sum_expected_interval_ns += (
-            self.throttle_arrival_mean_intervals.sum_expected_interval_ns
-        )
-        self.request_mean_intervals.sum_actual_interval_ns += (
-            self.throttle_arrival_mean_intervals.sum_actual_interval_ns
-        )
-
-        ################################################################
-        # throttle send
-        ################################################################
-        self.throttle_send_mean_intervals.sum_expected_interval_ns = sum(
-            request_item.throttle_send_times.expected_interval_ns
-            for request_item in self.request_items
-        )
-        self.throttle_send_mean_intervals.sum_actual_interval_ns = sum(
-            request_item.throttle_send_times.actual_interval_ns
-            for request_item in self.request_items
-        )
-        self.throttle_send_mean_intervals.set_values(num_values=self.total_requests)
-
-        self.save_results(
-            stats=self.throttle_send_mean_intervals,
-            path=IntervalPath.THROTTLE_SEND,
-        )
-
-        self.request_mean_intervals.sum_expected_interval_ns += (
-            self.throttle_send_mean_intervals.sum_expected_interval_ns
-        )
-        self.request_mean_intervals.sum_actual_interval_ns += (
-            self.throttle_send_mean_intervals.sum_actual_interval_ns
-        )
-
-        ################################################################
-        # target arrival
-        ################################################################
-        self.target_arrival_mean_intervals.sum_expected_interval_ns = sum(
-            request_item.target_arrival_times.expected_interval_ns
-            for request_item in self.request_items
-        )
-        self.target_arrival_mean_intervals.sum_actual_interval_ns = sum(
-            request_item.target_arrival_times.actual_interval_ns
-            for request_item in self.request_items
-        )
-        self.target_arrival_mean_intervals.set_values(num_values=self.total_requests)
-
-        self.save_results(
-            stats=self.target_arrival_mean_intervals,
-            path=IntervalPath.TARGET_ARRIVAL,
-        )
-
-        self.request_mean_intervals.sum_expected_interval_ns += (
-            self.target_arrival_mean_intervals.sum_expected_interval_ns
-        )
-        self.request_mean_intervals.sum_actual_interval_ns += (
-            self.target_arrival_mean_intervals.sum_actual_interval_ns
-        )
-
-        ################################################################
-        # target return
-        ################################################################
-        self.target_return_mean_intervals.sum_expected_interval_ns = sum(
-            request_item.target_return_times.expected_interval_ns
-            for request_item in self.request_items
-        )
-        self.target_return_mean_intervals.sum_actual_interval_ns = sum(
-            request_item.target_return_times.actual_interval_ns
-            for request_item in self.request_items
-        )
-        self.target_return_mean_intervals.set_values(num_values=self.total_requests)
-
-        self.save_results(
-            stats=self.target_return_mean_intervals,
-            path=IntervalPath.TARGET_RETURN,
-        )
-
-        self.request_mean_intervals.sum_expected_interval_ns += (
-            self.target_return_mean_intervals.sum_expected_interval_ns
-        )
-        self.request_mean_intervals.sum_actual_interval_ns += (
-            self.target_return_mean_intervals.sum_actual_interval_ns
-        )
-
-        self.request_mean_intervals.set_values(num_values=self.total_requests)
-
-        if self.establish_intervals:
-            self.load_mean_intervals()
-        else:
-            self.process_total_run_mean_intervals()
-
-    ####################################################################
     # process_total_run_mean_intervals
     ####################################################################
     def process_total_run_mean_intervals(self) -> None:
@@ -3290,7 +3330,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         # create
         ################################################################
-        for test_num in range(1, self.path_interval_metrics.request_num + 1):
+        for test_num in range(1, self.path_interval_metrics.test_num + 1):
             ############################################################
             # create
             ############################################################
@@ -3374,22 +3414,22 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             ]
 
         self.total_run_create_mean_intervals.set_values(
-            num_values=self.path_interval_metrics.request_num
+            num_values=self.path_interval_metrics.test_num
         )
         self.total_run_start_mean_intervals.set_values(
-            num_values=self.path_interval_metrics.request_num
+            num_values=self.path_interval_metrics.test_num
         )
         self.total_run_throttle_arrival_mean_intervals.set_values(
-            num_values=self.path_interval_metrics.request_num
+            num_values=self.path_interval_metrics.test_num
         )
         self.total_run_throttle_send_mean_intervals.set_values(
-            num_values=self.path_interval_metrics.request_num
+            num_values=self.path_interval_metrics.test_num
         )
         self.total_run_target_arrival_mean_intervals.set_values(
-            num_values=self.path_interval_metrics.request_num
+            num_values=self.path_interval_metrics.test_num
         )
         self.total_run_target_return_mean_intervals.set_values(
-            num_values=self.path_interval_metrics.request_num
+            num_values=self.path_interval_metrics.test_num
         )
 
     ####################################################################
@@ -3402,25 +3442,25 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ) -> None:
 
         self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-            self.path_interval_metrics.request_num
+            self.path_interval_metrics.test_num
         ][path][IntervalCat.EXPECTED] = stats.mean_expected_interval_ns
 
         self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-            self.path_interval_metrics.request_num
+            self.path_interval_metrics.test_num
         ][path][IntervalCat.ACTUAL] = stats.mean_actual_interval_ns
 
         self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-            self.path_interval_metrics.request_num
+            self.path_interval_metrics.test_num
         ][path][IntervalCat.DIFF] = stats.interval_diff_ns
 
         self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-            self.path_interval_metrics.request_num
+            self.path_interval_metrics.test_num
         ][path][IntervalCat.RATIO] = stats.interval_diff_ratio
 
-        # print(f"*** save results: {self.path_interval_metrics.request_num=}, {path=}")
+        # print(f"*** save results: {self.path_interval_metrics.test_num=}, {path=}")
         # print(
         #     self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-        #         self.path_interval_metrics.request_num
+        #         self.path_interval_metrics.test_num
         #     ][path]
         # )
 
