@@ -14,7 +14,7 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass
 from email.policy import default
-from enum import Enum, auto
+from enum import Enum, auto, IntEnum
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -119,7 +119,7 @@ class ThreadCount(Enum):
 class RunMode(Enum):
     """Choose the test mode for sync or async."""
 
-    SYNC = auto()
+    SYNC = 0
     SYNC_CONVERT = auto()
     ASYNC = auto()
 
@@ -127,7 +127,7 @@ class RunMode(Enum):
 class IntervalPath(Enum):
     """Choose the zero intervals for the path stage."""
 
-    CREATE = auto()
+    CREATE = 0
     START = auto()
     THROTTLE_ARRIVAL = auto()
     THROTTLE_SEND = auto()
@@ -138,7 +138,7 @@ class IntervalPath(Enum):
 class IntervalCat(Enum):
     """Choose the zero intervals for the path stage."""
 
-    EXPECTED = auto()
+    EXPECTED = 0
     ACTUAL = auto()
     DIFF = auto()
     RATIO = auto()
@@ -165,21 +165,25 @@ class PathIntervalMetrics:
             names=["thread_count", "run_mode"],
         )
 
-        self.expected_path_overhead = pd.DataFrame(
-            data=np.zeros(
-                shape=(math.prod(expected_path_overhead_index.levshape), len(col_names))
+        # self.expected_path_overhead = pd.DataFrame(
+        #     data=np.zeros(
+        #         shape=(math.prod(expected_path_overhead_index.levshape), len(col_names))
+        #     ),
+        #     index=expected_path_overhead_index,
+        #     columns=col_names,
+        # )
+
+        self.path_interval_summary = pd.DataFrame(
+            index=pd.MultiIndex.from_product(
+                iterables=[
+                    [1],
+                    list(IntervalCat),
+                ],
+                names=["test_num", "interval_cat"],
             ),
-            index=expected_path_overhead_index,
             columns=col_names,
         )
-
-        self.path_interval_summary = pd.DataFrame(index=pd.MultiIndex.from_product(
-            iterables=[
-                [1],
-                list(IntervalCat),
-            ],
-            names=["test_num", "interval_cat"]),
-            columns=col_names)
+        self.expected_path_overhead = np.zeros((9, 3, 6), dtype=np.float64)
 
         self.zero_path_intervals = nested_dict()
         self.test_num: int = 0

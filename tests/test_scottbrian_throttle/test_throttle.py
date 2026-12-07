@@ -2343,7 +2343,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         path_intervals_index = pd.MultiIndex.from_product(
             iterables=[
                 list(range(self.total_num_requests)),
-                list(IntervalCat.EXPECTED, IntervalCat.ACTUAL),
+                [IntervalCat.EXPECTED, IntervalCat.ACTUAL],
             ],
             names=["request_num", "interval_category"],
         )
@@ -2475,15 +2475,31 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             prev_request_item = self.get_same_thread_prev_request_item(request_item)
             if prev_request_item:  # if previous item was found
                 request_item.create_times.set_values(
-                    expected_interval_ns=self.path_interval_metrics.expected_path_overhead.loc[
-                        (self.thread_count, self.throttle_mode), IntervalPath.CREATE
+                    expected_interval_ns=self.path_interval_metrics.expected_path_overhead[
+                        self.thread_count.value,
+                        self.throttle_mode.value,
+                        IntervalPath.CREATE.value,
                     ],
                     other_item=prev_request_item.target_return_times,
+                )
+                actual_values[IntervalPath.CREATE.value] = (
+                    request_item.create_times.actual_time_ns
+                    - prev_request_item.target_return_times.actual_time_ns
                 )
 
             else:
                 request_item.create_times.set_values(
                     expected_interval_ns=0.0, other_item=request_item.create_times
+                )
+                # we want zeros for the first request, so set value to
+                # the negative of the overhead and it will zero out when
+                # added below to the entire row of overhead values
+                expected_values[IntervalPath.CREATE.value] = -(
+                    self.path_interval_metrics.expected_path_overhead[
+                        self.thread_count.value,
+                        self.throttle_mode.value,
+                        IntervalPath.CREATE.value,
+                    ]
                 )
 
             ############################################################
@@ -2491,12 +2507,18 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             ############################################################
             request_item.start_times.set_values(
                 expected_interval_ns=request_item.pause_delay_ns
-                + self.path_interval_metrics.expected_path_overhead.loc[
-                    (self.thread_count, self.throttle_mode), IntervalPath.START
+                + self.path_interval_metrics.expected_path_overhead[
+                    self.thread_count.value,
+                    self.throttle_mode.value,
+                    IntervalPath.START.value,
                 ],
                 other_item=request_item.create_times,
             )
-            expected_values[IntervalPath.START.value - 1] = request_item.pause_delay_ns
+            expected_values[IntervalPath.START.value] = request_item.pause_delay_ns
+            actual_values[IntervalPath.START.value] = (
+                request_item.start_times.actual_time_ns
+                - request_item.create_times.actual_time_ns
+            )
 
             ############################################################
             # Throttle Arrival
@@ -2507,16 +2529,21 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                     self.request_items[idx - 1].target_return_times.actual_time_ns
                     - request_item.start_times.actual_time_ns,
                 )
-                expected_values[IntervalPath.THROTTLE_ARRIVAL.value - 1] = (
+                expected_values[IntervalPath.THROTTLE_ARRIVAL.value] = (
                     request_item.lock_delay_ns
                 )
             request_item.throttle_arrival_times.set_values(
                 expected_interval_ns=request_item.lock_delay_ns
-                + self.path_interval_metrics.expected_path_overhead.loc[
-                    (self.thread_count, self.throttle_mode),
-                    IntervalPath.THROTTLE_ARRIVAL,
+                + self.path_interval_metrics.expected_path_overhead[
+                    self.thread_count.value,
+                    self.throttle_mode.value,
+                    IntervalPath.THROTTLE_ARRIVAL.value,
                 ],
                 other_item=request_item.start_times,
+            )
+            actual_values[IntervalPath.THROTTLE_ARRIVAL.value] = (
+                request_item.throttle_arrival_times.actual_time_ns
+                - request_item.start_times.actual_time_ns
             )
 
             ############################################################
@@ -2560,24 +2587,35 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
             request_item.throttle_send_times.set_values(
                 expected_interval_ns=request_item.expected_throttle_delay_ns
-                + self.path_interval_metrics.expected_path_overhead.loc[
-                    (self.thread_count, self.throttle_mode),
-                    IntervalPath.THROTTLE_SEND,
+                + self.path_interval_metrics.expected_path_overhead[
+                    self.thread_count.value,
+                    self.throttle_mode.value,
+                    IntervalPath.THROTTLE_SEND.value,
                 ],
                 other_item=request_item.throttle_arrival_times,
             )
-            expected_values[IntervalPath.THROTTLE_SEND.value - 1] = (
+            expected_values[IntervalPath.THROTTLE_SEND.value] = (
                 request_item.expected_throttle_delay_ns
+            )
+            actual_values[IntervalPath.THROTTLE_SEND.value] = (
+                request_item.throttle_send_times.actual_time_ns
+                - request_item.throttle_arrival_times.actual_time_ns
             )
 
             ############################################################
             # Target Arrival
             ############################################################
             request_item.target_arrival_times.set_values(
-                expected_interval_ns=self.path_interval_metrics.expected_path_overhead.loc[
-                    (self.thread_count, self.throttle_mode), IntervalPath.TARGET_ARRIVAL
+                expected_interval_ns=self.path_interval_metrics.expected_path_overhead[
+                    self.thread_count.value,
+                    self.throttle_mode.value,
+                    IntervalPath.TARGET_ARRIVAL.value,
                 ],
                 other_item=request_item.throttle_send_times,
+            )
+            actual_values[IntervalPath.TARGET_ARRIVAL.value] = (
+                request_item.target_arrival_times.actual_time_ns
+                - request_item.throttle_send_times.actual_time_ns
             )
 
             ############################################################
@@ -2585,23 +2623,37 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             ############################################################
             request_item.target_return_times.set_values(
                 expected_interval_ns=request_item.target_delay_time_ns
-                + self.path_interval_metrics.expected_path_overhead.loc[
-                    (self.thread_count, self.throttle_mode), IntervalPath.TARGET_RETURN
+                + self.path_interval_metrics.expected_path_overhead[
+                    self.thread_count.value,
+                    self.throttle_mode.value,
+                    IntervalPath.TARGET_RETURN.value,
                 ],
                 other_item=request_item.target_arrival_times,
             )
-            expected_values[IntervalPath.TARGET_RETURN.value - 1] = (
+            expected_values[IntervalPath.TARGET_RETURN.value] = (
                 request_item.target_delay_time_ns
             )
-            zero_path_values = self.path_interval_metrics.expected_path_overhead.loc[
-                (self.thread_count, self.throttle_mode)
-            ].to_numpy()
+            actual_values[IntervalPath.TARGET_RETURN.value] = (
+                request_item.target_return_times.actual_time_ns
+                - request_item.target_arrival_times.actual_time_ns
+            )
+
+            zero_path_values = self.path_interval_metrics.expected_path_overhead[
+                self.thread_count.value, self.throttle_mode.value
+            ]
 
             summed_values = expected_values + zero_path_values
+            print(f"\n*** {type(summed_values)=}, {summed_values=}")
 
             self.path_intervals.loc[
                 (request_item.arrival_idx, IntervalCat.EXPECTED)
             ] = summed_values
+
+            print(f"\n*** {type(actual_values)=}, {actual_values=}")
+
+            self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.ACTUAL)] = (
+                actual_values
+            )
 
             tolerance_ratio = 0.02
             assert (
@@ -2779,7 +2831,46 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
     ####################################################################
     # get_same_thread_prev_request_item
-    ###################################################################
+    ####################################################################
+    def process_performance_data(results_accumulator) -> DataFrame:
+        # 1. Build the base DataFrame (Only contains 'actual' and 'expected')
+        df = (
+            pd.DataFrame(results_accumulator)
+            .set_index(["Test_Number", "Category"])
+            .sort_index()
+        )
+
+        # 2. Extract unstacked versions to easily do math across rows
+        # This transforms 'Category' from rows into columns temporarily
+        df_unstacked = df.unstack(level="Category")
+
+        # 3. Calculate absolute differences for all intervals
+        df_diff = df_unstacked["actual"] - df_unstacked["expected"]
+
+        # 4. Calculate total expected budget per test (Sum of all 6 intervals)
+        total_expected = df_unstacked["expected"].sum(axis=1)
+
+        # 5. Calculate IMPACT: (Interval Difference / Total Test Budget)
+        # This tells you exactly what % of the overall budget this specific interval blew.
+        df_impact = df_diff.div(total_expected, axis=0)
+
+        # 6. Rebuild the MultiIndex DataFrame with our new calculated categories
+        # Put categories back into the index rows
+        df_diff.columns = pd.MultiIndex.from_product([["difference"], df_diff.columns])
+        df_impact.columns = pd.MultiIndex.from_product(
+            [["impact_pct"], df_impact.columns]
+        )
+
+        # Combine everything back together into a clean master DataFrame
+        df_final = pd.concat(
+            [df, df_diff.stack(future_stack=True), df_impact.stack(future_stack=True)]
+        ).sort_index()
+
+        return df_final
+
+    ####################################################################
+    # get_same_thread_prev_request_item
+    ####################################################################
     def get_same_thread_prev_request_item(
         self, request_item: RequestItem
     ) -> RequestItem | None:
@@ -2861,6 +2952,15 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 f"| {request_item.target_arrival_times.expected_interval_sec:16.6f} "
                 f"| {request_item.target_return_times.expected_interval_sec:16.6f} |"
             )
+            print(
+                f"         df expected: "
+                f"| {self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.EXPECTED), IntervalPath.CREATE] * NS_2_SECS:16.6f} "
+                f"| {self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.EXPECTED), IntervalPath.START] * NS_2_SECS:16.6f} "
+                f"| {self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.EXPECTED), IntervalPath.THROTTLE_ARRIVAL] * NS_2_SECS:16.6f} "
+                f"| {self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.EXPECTED), IntervalPath.THROTTLE_SEND] * NS_2_SECS:16.6f} "
+                f"| {self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.EXPECTED), IntervalPath.TARGET_ARRIVAL] * NS_2_SECS:16.6f} "
+                f"| {self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.EXPECTED), IntervalPath.TARGET_RETURN] * NS_2_SECS:16.6f} |"
+            )
 
             # build line 2
 
@@ -2872,6 +2972,15 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 f"| {request_item.throttle_send_times.actual_interval_sec:16.6f} "
                 f"| {request_item.target_arrival_times.actual_interval_sec:16.6f} "
                 f"| {request_item.target_return_times.actual_interval_sec:16.6f} |"
+            )
+            print(
+                f"           df actual: "
+                f"| {self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.ACTUAL), IntervalPath.CREATE] * NS_2_SECS:16.6f} "
+                f"| {self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.ACTUAL), IntervalPath.START] * NS_2_SECS:16.6f} "
+                f"| {self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.ACTUAL), IntervalPath.THROTTLE_ARRIVAL] * NS_2_SECS:16.6f} "
+                f"| {self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.ACTUAL), IntervalPath.THROTTLE_SEND] * NS_2_SECS:16.6f} "
+                f"| {self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.ACTUAL), IntervalPath.TARGET_ARRIVAL] * NS_2_SECS:16.6f} "
+                f"| {self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.ACTUAL), IntervalPath.TARGET_RETURN] * NS_2_SECS:16.6f} |"
             )
 
             # build line 3
@@ -2898,6 +3007,50 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 f"| {request_item.target_return_times.interval_diff_ratio:16.6f} |"
             )
 
+            # print("\n path intervals dataframe")
+            # formatted_row = (
+            #     self.path_intervals.loc[request_item.arrival_idx] * NS_2_SECS
+            # ).map("{:16.6f}".format)
+            # print(formatted_row)
+            # print(
+            #     f"{self.path_intervals.loc[request_item.arrival_idx] * NS_2_SECS:16.6f}"
+            # )
+
+            # 1. Isolate the two categories for this specific request
+            # number
+            row_actual = (
+                self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.ACTUAL)]
+                * NS_2_SECS
+            )
+            row_expected = (
+                self.path_intervals.loc[
+                    (request_item.arrival_idx, IntervalCat.EXPECTED)
+                ]
+                * NS_2_SECS
+            )
+
+            # 2. Compute difference and ratio
+            row_diff = row_actual - row_expected
+            row_ratio = np.where(row_expected != 0, row_actual / row_expected, np.nan)
+
+            # 3. Combine into a temporary DataFrame with custom row
+            # indices
+            summary_df = pd.DataFrame(
+                [row_actual, row_expected, row_diff, row_ratio],
+                index=["ACTUAL", "EXPECTED", "DIFFERENCE", "RATIO"],
+            )
+
+            # 4. Format every element in the DataFrame to respect your
+            # 16.6f width
+            # This safely handles NaNs in the ratio row by substituting
+            # spaces
+            formatted_df = summary_df.map(
+                lambda x: f"{x:16.6f}" if not pd.isna(x) else f"{'NaN':>16}"
+            )
+
+            # 5. Print the final clean table
+            print(formatted_df)
+
             ############################################################
             # set MaxDiffs
             ############################################################
@@ -2923,6 +3076,45 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 max_diffs.max_target_return_diff,
                 request_item.target_return_times.interval_diff_sec,
             )
+
+        # 1. Scale the entire DataFrame up front
+        df_scaled = self.path_intervals * NS_2_SECS
+
+        # 2. Extract ALL Actual and Expected rows simultaneously using cross-sections
+        # We drop the level so the indexes match exactly for vector math
+        df_actual = df_scaled.xs(IntervalCat.ACTUAL, level=1)
+        df_expected = df_scaled.xs(IntervalCat.EXPECTED, level=1)
+
+        # 3. Perform vectorized math across the entire DataFrame instantly
+        df_diff = df_actual - df_expected
+        df_ratio = df_actual.div(df_expected).replace([np.inf, -np.inf], np.nan)
+
+        # 4. Combine everything back into a single multi-indexed DataFrame
+        # This builds a 4-row block for EVERY request_num simultaneously
+        global_summary = (
+            pd.concat(
+                {
+                    "ACTUAL": df_actual,
+                    "EXPECTED": df_expected,
+                    "DIFFERENCE": df_diff,
+                    "RATIO": df_ratio,
+                },
+                names=["SUMMARY_TYPE"],
+            )
+            .reorder_levels(["request_num", "SUMMARY_TYPE"])
+            .sort_index()
+        )
+
+        # 5. Format the entire multi-indexed DataFrame in one shot
+        formatted_summary = global_summary.map(
+            lambda x: f"{x:16.6f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+
+        # 6. Group by request_num and print each section cleanly
+        for req_num, group in formatted_summary.groupby(level="request_num"):
+            print(f"\n=== Request Num: {req_num} ===")
+            # Dropping the request_num index level makes the printout look like a clean table
+            print(group.droplevel("request_num"))
 
         ################################################################
         # print mean intervals
@@ -3472,47 +3664,55 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         # create
         ################################################################
-        self.path_interval_metrics.expected_path_overhead.loc[
-            (self.thread_count, self.throttle_mode), IntervalPath.CREATE
+        self.path_interval_metrics.expected_path_overhead[
+            self.thread_count.value, self.throttle_mode.value, IntervalPath.CREATE.value
         ] = self.create_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # start
         ################################################################
-        self.path_interval_metrics.expected_path_overhead.loc[
-            (self.thread_count, self.throttle_mode), IntervalPath.START
+        self.path_interval_metrics.expected_path_overhead[
+            self.thread_count.value, self.throttle_mode.value, IntervalPath.START.value
         ] = self.start_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # throttle arrival
         ################################################################
-        self.path_interval_metrics.expected_path_overhead.loc[
-            (self.thread_count, self.throttle_mode), IntervalPath.THROTTLE_ARRIVAL
+        self.path_interval_metrics.expected_path_overhead[
+            self.thread_count.value,
+            self.throttle_mode.value,
+            IntervalPath.THROTTLE_ARRIVAL.value,
         ] = self.throttle_arrival_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # throttle send
         ################################################################
-        self.path_interval_metrics.expected_path_overhead.loc[
-            (self.thread_count, self.throttle_mode), IntervalPath.THROTTLE_SEND
+        self.path_interval_metrics.expected_path_overhead[
+            self.thread_count.value,
+            self.throttle_mode.value,
+            IntervalPath.THROTTLE_SEND.value,
         ] = self.throttle_send_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # target arrival
         ################################################################
-        self.path_interval_metrics.expected_path_overhead.loc[
-            (self.thread_count, self.throttle_mode), IntervalPath.TARGET_ARRIVAL
+        self.path_interval_metrics.expected_path_overhead[
+            self.thread_count.value,
+            self.throttle_mode.value,
+            IntervalPath.TARGET_ARRIVAL.value,
         ] = self.target_arrival_mean_intervals.mean_actual_interval_ns
 
         ################################################################
         # target return
         ################################################################
-        self.path_interval_metrics.expected_path_overhead.loc[
-            (self.thread_count, self.throttle_mode), IntervalPath.TARGET_RETURN
+        self.path_interval_metrics.expected_path_overhead[
+            self.thread_count.value,
+            self.throttle_mode.value,
+            IntervalPath.TARGET_RETURN.value,
         ] = self.target_return_mean_intervals.mean_actual_interval_ns
 
         print(
-            "\nload mean intervals: expected_path_overhead dataframe:\n",
+            "\nload mean intervals: expected_path_overhead np array:\n",
             self.path_interval_metrics.expected_path_overhead,
         )
 
