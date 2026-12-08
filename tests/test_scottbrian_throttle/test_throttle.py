@@ -2356,6 +2356,14 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             columns=col_names,
         )
 
+        self.path_intervals_np = np.zeros(
+            (self.total_num_requests, 2, len(col_names)), dtype=np.float64
+        )
+
+        self.path_intervals2: pd.DataFrame
+
+        self.global_summary: pd.DataFrame
+
         self.idx = -1
 
     ################################################################
@@ -2415,6 +2423,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ####################################################################
     def validate_series(self) -> None:  # ruff: ignore[too-many-locals, too-many-statements]
         """Validate the requests."""
+        validate_start_time = perf_counter_ns()
         assert 0 < self.total_num_requests
         assert len(self.request_items) == self.total_num_requests
 
@@ -2447,6 +2456,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             )
 
         self.idx = -1
+        validate_end_time = perf_counter_ns()
+        total_val_time = (validate_end_time - validate_start_time) * NS_2_SECS
+        print(f"\n*** total validate time: {total_val_time}")
 
     ####################################################################
     # process_request_items
@@ -2643,17 +2655,25 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             ]
 
             summed_values = expected_values + zero_path_values
-            print(f"\n*** {type(summed_values)=}, {summed_values=}")
+            # print(f"\n*** {type(summed_values)=}, {summed_values=}")
 
             self.path_intervals.loc[
                 (request_item.arrival_idx, IntervalCat.EXPECTED)
             ] = summed_values
 
-            print(f"\n*** {type(actual_values)=}, {actual_values=}")
-
             self.path_intervals.loc[(request_item.arrival_idx, IntervalCat.ACTUAL)] = (
                 actual_values
             )
+
+            ############################################################
+            # place expected and actual rows into np array
+            ############################################################
+            self.path_intervals_np[
+                request_item.arrival_idx, IntervalCat.EXPECTED.value
+            ] = summed_values
+            self.path_intervals_np[
+                request_item.arrival_idx, IntervalCat.ACTUAL.value
+            ] = actual_values
 
             tolerance_ratio = 0.02
             assert (
@@ -2673,6 +2693,144 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.total_actual_throttle_delay_ns = sum(
             request_item.actual_throttle_delay_ns for request_item in self.request_items
         )
+
+        ################################################################
+        # build dataframe from np array
+        ################################################################
+        col_names = list(IntervalPath)
+
+        path_intervals_index = pd.MultiIndex.from_product(
+            iterables=[
+                list(range(self.total_num_requests)),
+                [IntervalCat.EXPECTED, IntervalCat.ACTUAL],
+            ],
+            names=["request_num", "interval_category"],
+        )
+
+        self.path_intervals2 = pd.DataFrame(
+            self.path_intervals_np.reshape(-1, 6),
+            index=path_intervals_index,
+            columns=col_names,
+        )
+
+        # 1. Scale the entire DataFrame up front
+        df_scaled = self.path_intervals2 * NS_2_SECS
+
+        # 2. Extract ALL Actual and Expected rows simultaneously using cross-sections
+        # We drop the level so the indexes match exactly for vector math
+        df_actual = df_scaled.xs(IntervalCat.ACTUAL, level=1)
+
+        df_expected = df_scaled.xs(IntervalCat.EXPECTED, level=1)
+
+        # 3. Perform vectorized math across the entire DataFrame instantly
+        df_diff = df_actual - df_expected
+        print(f"\n*** df_diff:\n {df_diff}")
+        df_ratio = df_actual.div(df_expected).replace([np.inf, -np.inf], np.nan)
+
+        # 1. Calculate the sum of the expected values for each row
+        expected_row_sums = df_expected.sum(axis=1)
+        total_expected_sum = sum(expected_row_sums)
+
+        formatted_summary = expected_row_sums.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+        print(f"\n*** expected_row_sums:\n {formatted_summary}")
+
+        print(f"\n*** {total_expected_sum=}")
+
+        actual_row_sums = df_actual.sum(axis=1)
+
+        formatted_summary = actual_row_sums.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+        print(f"\n*** actual_row_sums:\n {formatted_summary}")
+
+        # 2. Divide df_diff by the row sums across the matching rows (axis=0)
+        df_impact = df_diff.div(expected_row_sums, axis=0).replace(
+            [np.inf, -np.inf], np.nan
+        )
+
+        # print(f"\n*** df_impact:\n {df_impact}")
+
+        # 4. Combine everything back into a single multi-indexed DataFrame
+        # This builds a 4-row block for EVERY request_num simultaneously
+        self.global_summary = (
+            pd.concat(
+                {
+                    "ACTUAL": df_actual,
+                    "EXPECTED": df_expected,
+                    "DIFFERENCE": df_diff,
+                    "RATIO": df_ratio,
+                    "IMPACT": df_impact,
+                },
+                names=["SUMMARY_TYPE"],
+            )
+            .reorder_levels(["request_num", "SUMMARY_TYPE"])
+            .sort_index()
+        )
+
+        formatted_summary = self.global_summary.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+
+        # 6. Group by request_num and print each section cleanly
+        for req_num, group in formatted_summary.groupby(level="request_num"):
+            print(f"\n=== Request Num: {req_num} ===")
+            # Dropping the request_num index level makes the printout look like a clean table
+            print(group.droplevel("request_num"))
+
+        # unstacked = self.global_summary.unstack(level="SUMMARY_TYPE")
+        # total_actual = unstacked["ACTUAL"].sum(axis=1)
+        # total_expected = unstacked["EXPECTED"].sum(axis=1)
+        #
+        # slow_test_ids = total_expected[total_actual > (total_expected * 1.10)].index
+        #
+        # print(f"Tests that blew past the 10% threshold: {list(slow_test_ids)}\n")
+        #
+        # # 2. For those slow tests, isolate the 'impact_pct' row to see the true offenders
+        # # We slice the MultiIndex to show only our slow tests and the impact category
+        # culprit_matrix = self.global_summary.loc[(slow_test_ids, "IMPACT"), :]
+        #
+        # print(
+        #     "--- Impact Percentages (Percentage of Total Budget Blown by Interval) ---"
+        # )
+        # print(culprit_matrix.round(4) * 100)  # Convert to clean percentages
+
+        # # Extract unstacked versions to easily do math across rows
+        # # This transforms 'Category' from rows into columns temporarily
+        # df_unstacked = df_scaled.unstack(level="interval_category")
+        #
+        # print(f"\n*** df_unstacked:\n {df_unstacked}")
+        #
+        # # Calculate differences for all intervals
+        # df_diff = df_unstacked[IntervalCat.ACTUAL] - df_unstacked[IntervalCat.EXPECTED]
+        #
+        # # Calculate total expected budget per test (Sum of all 6
+        # # intervals)
+        # total_expected = df_unstacked[IntervalCat.EXPECTED].sum(axis=1)
+        #
+        # # Calculate IMPACT: (Interval Difference / Total Test Budget)
+        # # This tells you exactly what % of the overall budget this
+        # # specific interval blew.
+        # df_impact = df_diff.div(total_expected, axis=0)
+        #
+        # # Rebuild the MultiIndex DataFrame with our new calculated
+        # # categories. Put categories back into the index rows
+        # df_diff.columns = pd.MultiIndex.from_product([["difference"], df_diff.columns])
+        # df_impact.columns = pd.MultiIndex.from_product(
+        #     [["impact_pct"], df_impact.columns]
+        # )
+        #
+        # # Combine everything back together into a clean master DataFrame
+        # df_final = pd.concat(
+        #     [
+        #         df_scaled,
+        #         df_diff.stack(future_stack=True),
+        #         df_impact.stack(future_stack=True),
+        #     ]
+        # ).sort_index()
+        #
+        # print(f"\n*** df_final:\n {df_final}")
 
         ################################################################
         # create
@@ -3077,42 +3235,16 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 request_item.target_return_times.interval_diff_sec,
             )
 
-        # 1. Scale the entire DataFrame up front
-        df_scaled = self.path_intervals * NS_2_SECS
-
-        # 2. Extract ALL Actual and Expected rows simultaneously using cross-sections
-        # We drop the level so the indexes match exactly for vector math
-        df_actual = df_scaled.xs(IntervalCat.ACTUAL, level=1)
-        df_expected = df_scaled.xs(IntervalCat.EXPECTED, level=1)
-
-        # 3. Perform vectorized math across the entire DataFrame instantly
-        df_diff = df_actual - df_expected
-        df_ratio = df_actual.div(df_expected).replace([np.inf, -np.inf], np.nan)
-
-        # 4. Combine everything back into a single multi-indexed DataFrame
-        # This builds a 4-row block for EVERY request_num simultaneously
-        global_summary = (
-            pd.concat(
-                {
-                    "ACTUAL": df_actual,
-                    "EXPECTED": df_expected,
-                    "DIFFERENCE": df_diff,
-                    "RATIO": df_ratio,
-                },
-                names=["SUMMARY_TYPE"],
-            )
-            .reorder_levels(["request_num", "SUMMARY_TYPE"])
-            .sort_index()
-        )
-
         # 5. Format the entire multi-indexed DataFrame in one shot
-        formatted_summary = global_summary.map(
-            lambda x: f"{x:16.6f}" if not pd.isna(x) else f"{'NaN':>16}"
+        formatted_summary = self.global_summary.map(
+            lambda x: f"{x:16.9f}" if not pd.isna(x) else f"{'NaN':>16}"
         )
 
         # 6. Group by request_num and print each section cleanly
         for req_num, group in formatted_summary.groupby(level="request_num"):
-            print(f"\n=== Request Num: {req_num} ===")
+            print(
+                f"\n=== Request Num | Thread: {req_num} | {self.request_items[req_num].thread_idx}  ==="
+            )
             # Dropping the request_num index level makes the printout look like a clean table
             print(group.droplevel("request_num"))
 
