@@ -2463,6 +2463,58 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ####################################################################
     # process_request_items
     ####################################################################
+    def display_over_budget_items(
+        self, expected_row_sums, actual_row_sums, df_impact
+    ) -> None:
+
+        # 4. Filter for Slow Tests (Actual exceeded Expected by > 10%)
+        # Guard against dividing by zero if expected time is somehow 0
+        percent_over_budget = (
+            actual_row_sums - expected_row_sums
+        ) / expected_row_sums.replace(0, 1)
+        slow_test_ids = percent_over_budget[percent_over_budget > 0.10].index
+
+        # 5. Print the Terminal-Friendly Bottleneck Report
+        print("\n" + "=" * 70)
+        print(" ⏱️  PYTEST PERFORMANCE BOTTLENECK REPORT ")
+        print("=" * 70)
+
+        if len(slow_test_ids) == 0:
+            print(" ✅ SUCCESS: All tests stayed within 10% of their expected budgets!")
+            print("=" * 70)
+            return
+
+        print(
+            f" 🔥 ALERT: {len(slow_test_ids)} test(s) exceeded the 10% budget threshold.\n"
+        )
+
+        for test_id in slow_test_ids:
+            over_pct = percent_over_budget.loc[test_id] * 100
+            tot_act = actual_row_sums.loc[test_id]
+            tot_exp = expected_row_sums.loc[test_id]
+
+            print(f"👉 Test #{test_id} blew past budget by +{over_pct:.1f}%")
+            print(f"   [Total Expected: {tot_exp:.4f}s | Total Actual: {tot_act:.4f}s]")
+            print(f"   Breakdown of Impact (% of entire budget consumed by overhead):")
+
+            # Pull out the impact row for this specific test
+            test_impacts = df_impact.loc[test_id]
+
+            # Sort intervals so the biggest bottleneck is always listed first!
+            sorted_intervals = test_impacts.sort_values(ascending=False)
+
+            for interval, impact_val in sorted_intervals.items():
+                impact_pct = impact_val * 100
+                # Visual indicator: flag intervals with a ⚠️ if they took > 2% of budget
+                flag = "⚠️ " if impact_pct > 2.0 else "  "
+                print(f"     {flag}{interval}: +{impact_pct:.1f}% impact")
+            print("-" * 50)
+
+        print("=" * 70)
+
+    ####################################################################
+    # process_request_items
+    ####################################################################
     def process_request_items(self) -> None:
         """Validate the results for sync leaky bucket."""
         # Calculate the expected times and intervals for each of the
@@ -2750,6 +2802,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             [np.inf, -np.inf], np.nan
         )
 
+        self.display_over_budget_items(expected_row_sums, actual_row_sums, df_impact)
+
         # print(f"\n*** df_impact:\n {df_impact}")
 
         # 4. Combine everything back into a single multi-indexed DataFrame
@@ -2778,6 +2832,31 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             print(f"\n=== Request Num: {req_num} ===")
             # Dropping the request_num index level makes the printout look like a clean table
             print(group.droplevel("request_num"))
+
+        summary_intervals_group = self.global_summary.groupby("SUMMARY_TYPE")
+
+        summary_intervals = summary_intervals_group.sum()
+
+        print(f"\n*** summary intervals group:\n {summary_intervals}")
+
+        mean_intervals = summary_intervals_group.mean()
+
+        print(f"\n*** mean intervals group:\n {mean_intervals}")
+
+        print(f"\n*** type summary intervals group:\n {type(summary_intervals)}")
+        print(f"\n*** index summary intervals group:\n {summary_intervals.index}")
+
+        df_actual2 = summary_intervals.loc["ACTUAL"]
+        print(f"\n*** df_actual2:\n {df_actual2}")
+
+        df_expected2 = summary_intervals.loc["EXPECTED"]
+        print(f"\n*** df_expected2:\n {df_expected2}")
+        #
+        # # 3. Perform vectorized math across the entire DataFrame instantly
+        df_diff2 = df_actual2 - df_expected2
+        print(f"\n*** df_diff2:\n {df_diff2}")
+        df_ratio2 = df_actual2.div(df_expected2).replace([np.inf, -np.inf], np.nan)
+        print(f"\n*** df_ratio2:\n {df_ratio2}")
 
         # unstacked = self.global_summary.unstack(level="SUMMARY_TYPE")
         # total_actual = unstacked["ACTUAL"].sum(axis=1)
