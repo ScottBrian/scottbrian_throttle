@@ -14,7 +14,7 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass
 from email.policy import default
-from enum import Enum, auto, IntEnum
+from enum import Enum, auto, IntEnum, StrEnum
 from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -142,6 +142,13 @@ class IntervalCat(Enum):
     ACTUAL = auto()
     DIFF = auto()
     RATIO = auto()
+    IMPACT = auto()
+
+    # __lt__ required for pandas groupby
+    def __lt__(self, other):
+        if self.__class__ is other.__class__:
+            return self.value < other.value
+        return NotImplemented
 
 
 def nested_dict() -> defaultdict:
