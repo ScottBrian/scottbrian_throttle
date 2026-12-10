@@ -72,6 +72,7 @@ F = TypeVar("F", bound=Callable[..., Any])
 ########################################################################
 MAX_RATIO_EXP_VS_ACT_DELAY = 1.10
 Max_Diff_Threshold_SECS = 0.5
+OVER_TIME_BUDGET_RATIO = 0.10
 
 
 ########################################################################
@@ -2445,7 +2446,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         percent_over_budget = (
             actual_row_sums - expected_row_sums
         ) / expected_row_sums.replace(0, 1)
-        slow_test_ids = percent_over_budget[percent_over_budget > 0.10].index
+        slow_test_ids = percent_over_budget[
+            percent_over_budget > OVER_TIME_BUDGET_RATIO
+        ].index
 
         # 5. Print the Terminal-Friendly Bottleneck Report
         print("\n" + "=" * 70)
@@ -2624,11 +2627,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 self.thread_count.value, self.throttle_mode.value
             ]
 
-            # print(f"\n*** zero_path_values:\n {zero_path_values}")
-
             summed_values = expected_values + zero_path_values
-
-            # print(f"\n*** summed_values:\n {summed_values}")
 
             ############################################################
             # place expected and actual rows into np array
@@ -2677,22 +2676,20 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             columns=self.col_names,
         )
 
-        print(f"\n*** path_intervals:\n {self.path_intervals}")
-
         # 1. Scale the entire DataFrame up front
-        df_scaled = self.path_intervals * NS_2_SECS
+        df_scaled = self.path_intervals  # * NS_2_SECS
 
-        # 2. Extract ALL Actual and Expected rows simultaneously using cross-sections
+        # 2. Extract ALL Actual and Expected rows simultaneously using
+        # cross-sections
         # We drop the level so the indexes match exactly for vector math
         df_actual = df_scaled.xs(IntervalCat.ACTUAL, level=1)
-        print(f"\n *** df_actual\n {df_actual}")
-        print(f"\n *** df_actual.index\n {df_actual.index}")
 
         df_expected = df_scaled.xs(IntervalCat.EXPECTED, level=1)
 
-        # 3. Perform vectorized math across the entire DataFrame instantly
+        # 3. Perform vectorized math across the entire DataFrame
+        # instantly
         df_diff = df_actual - df_expected
-        # print(f"\n*** df_diff:\n {df_diff}")
+
         df_ratio = df_actual.div(df_expected).replace([np.inf, -np.inf], np.nan)
 
         # 1. Calculate the sum of the expected values for each row
@@ -2702,68 +2699,30 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         formatted_summary = expected_row_sums.map(
             lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
         )
-        print(f"\n*** expected_row_sums:\n {formatted_summary}")
-
-        print(f"\n*** {total_expected_sum=}")
+        # print(f"\n*** expected_row_sums:\n {formatted_summary}")
+        #
+        # print(f"\n*** {total_expected_sum=}")
 
         actual_row_sums = df_actual.sum(axis=1)
 
         formatted_summary = actual_row_sums.map(
             lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
         )
-        print(f"\n*** actual_row_sums:\n {formatted_summary}")
+        # print(f"\n*** actual_row_sums:\n {formatted_summary}")
 
         # 2. Divide df_diff by the row sums across the matching rows (axis=0)
         df_impact = df_diff.div(expected_row_sums, axis=0).replace(
             [np.inf, -np.inf], np.nan
         )
 
-        # self.display_over_budget_items(expected_row_sums, actual_row_sums, df_impact)
-
-        # print(f"\n*** df_impact:\n {df_impact}")
+        if not self.establish_intervals:
+            self.display_over_budget_items(
+                expected_row_sums, actual_row_sums, df_impact
+            )
 
         # 4. Combine everything back into a single multi-indexed
         # DataFrame. This builds a 5-row block for EVERY request_num
         # simultaneously
-
-        # diff_intervals_index = pd.MultiIndex.from_product(
-        #     iterables=[
-        #         list(range(self.total_num_requests)),
-        #         [IntervalCat.DIFF],
-        #     ],
-        #     names=["request_num", "interval_category"],
-        # )
-
-        # print(f"\n*** df_diff before reindex:\n {df_diff}")
-        # print(f"\n*** df_diff before reindex index:\n {df_diff.index}")
-        # df_diff2 = df_diff.reindex(index=diff_intervals_index)
-        # print(f"\n*** df_diff2 after reindex:\n {df_diff2}")
-        # print(f"\n*** df_diff2 after reindex index:\n {df_diff2.index}")
-        #
-        # self.path_intervals = pd.concat([self.path_intervals, df_diff2]).sort_index()
-        # #     self.path_intervals,
-        # #      {IntervalCat.DIFF: df_diff,
-        # # IntervalCat.RATIO: df_ratio,
-        # # IntervalCat.IMPACT: df_impact,}
-        #
-        # print(f"\n*** path_intervals with diff concat:\n {self.path_intervals}")
-
-        # print(f"\n*** path_intervals after concat:\n {self.path_intervals}")
-
-        # self.global_summary = (
-        #     pd.concat(
-        #         {
-        #             "ACTUAL": df_actual,
-        #             "EXPECTED": df_expected,
-        #             "DIFFERENCE": df_diff,
-        #             "RATIO": df_ratio,
-        #             "IMPACT": df_impact,
-        #         },
-        #         names=["interval_category"],
-        #     )
-        #     .reorder_levels(["request_num", "interval_category"])
-        #     .sort_index()
-        # )
 
         self.global_summary = (
             pd.concat(
@@ -2785,10 +2744,11 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         )
 
         # 6. Group by request_num and print each section cleanly
-        for req_num, group in formatted_summary.groupby(level="request_num"):
-            print(f"\n=== Request Num: {req_num} ===")
-            # Dropping the request_num index level makes the printout look like a clean table
-            print(group.droplevel("request_num"))
+        if not self.establish_intervals:
+            for req_num, group in formatted_summary.groupby(level="request_num"):
+                print(f"\n=== Request Num: {req_num} ===")
+                # Dropping the request_num index level makes the printout look like a clean table
+                print(group.droplevel("request_num"))
 
         summary_intervals_group = self.global_summary.groupby(level="interval_category")
         # summary_intervals = self.global_summary.groupby(level="interval_category").sum()
@@ -2799,35 +2759,40 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
         )
 
-        print(f"\n*** summary intervals group:\n {summary_intervals}")
+        # print(f"\n*** summary intervals group:\n {summary_intervals}")
 
-        print(f"\n*** summary intervals group:\n {formatted_summary}")
+        # print(f"\n*** summary intervals group:\n {formatted_summary}")
 
         mean_intervals = summary_intervals_group.mean()
 
-        print(f"\n*** mean intervals group:\n {mean_intervals}")
+        if self.establish_intervals:
+            mean_actual_intervals = mean_intervals.loc[IntervalCat.ACTUAL]
 
-        formatted_summary = mean_intervals.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
+            self.path_interval_metrics.expected_path_overhead[
+                self.thread_count.value, self.throttle_mode.value
+            ] = mean_actual_intervals
 
-        print(f"\n*** mean intervals group:\n {formatted_summary}")
+        # formatted_summary = mean_intervals.map(
+        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        # )
 
-        print(f"\n*** type summary intervals group:\n {type(summary_intervals)}")
-        print(f"\n*** index summary intervals group:\n {summary_intervals.index}")
+        # print(f"\n*** mean intervals group:\n {formatted_summary}")
+        #
+        # print(f"\n*** type summary intervals group:\n {type(summary_intervals)}")
+        # print(f"\n*** index summary intervals group:\n {summary_intervals.index}")
 
         # df_actual2 = summary_intervals.loc["ACTUAL"]
         df_actual2 = summary_intervals.loc[IntervalCat.ACTUAL]
-        print(f"\n*** df_actual2:\n {df_actual2}")
+        # print(f"\n*** df_actual2:\n {df_actual2}")
 
         df_expected2 = summary_intervals.loc[IntervalCat.EXPECTED]
-        print(f"\n*** df_expected2:\n {df_expected2}")
+        # print(f"\n*** df_expected2:\n {df_expected2}")
         #
         # # 3. Perform vectorized math across the entire DataFrame instantly
         df_diff2 = df_actual2 - df_expected2
-        print(f"\n*** df_diff2:\n {df_diff2}")
+        # print(f"\n*** df_diff2:\n {df_diff2}")
         df_ratio2 = df_actual2.div(df_expected2).replace([np.inf, -np.inf], np.nan)
-        print(f"\n*** df_ratio2:\n {df_ratio2}")
+        # print(f"\n*** df_ratio2:\n {df_ratio2}")
 
         # unstacked = self.global_summary.unstack(level="SUMMARY_TYPE")
         # total_actual = unstacked["ACTUAL"].sum(axis=1)
@@ -3032,10 +2997,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         self.request_mean_intervals.set_values(num_values=self.total_num_requests)
 
-        if self.establish_intervals:
-            self.load_mean_intervals()
-        else:
-            self.process_total_run_mean_intervals()
+        # if self.establish_intervals:
+        #     self.load_mean_intervals(mean_actual_intervals)
+        # else:
+        #     self.process_total_run_mean_intervals()
 
     ####################################################################
     # get_same_thread_prev_request_item
@@ -3136,9 +3101,11 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # 6. Group by request_num and print each section cleanly
         for req_num, group in formatted_summary.groupby(level="request_num"):
             print(
-                f"\n=== Request Num: {req_num}, Thread: {self.request_items[req_num].thread_idx}  ==="
+                f"\n=== Request Num: {req_num}, "
+                f"Thread: {self.request_items[req_num].thread_idx}  ==="
             )
-            # Dropping the request_num index level makes the printout look like a clean table
+            # Dropping the request_num index level makes the printout
+            # look like a clean table
             print(group.droplevel("request_num"))
 
         ################################################################
@@ -3671,66 +3638,6 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
             self.path_interval_metrics.test_num
         ][path][IntervalCat.RATIO] = stats.interval_diff_ratio
-
-    ####################################################################
-    # load_mean_intervals
-    ####################################################################
-    def load_mean_intervals(self) -> None:
-
-        ################################################################
-        # create
-        ################################################################
-        self.path_interval_metrics.expected_path_overhead[
-            self.thread_count.value, self.throttle_mode.value, IntervalPath.CREATE.value
-        ] = self.create_mean_intervals.mean_actual_interval_ns
-
-        ################################################################
-        # start
-        ################################################################
-        self.path_interval_metrics.expected_path_overhead[
-            self.thread_count.value, self.throttle_mode.value, IntervalPath.START.value
-        ] = self.start_mean_intervals.mean_actual_interval_ns
-
-        ################################################################
-        # throttle arrival
-        ################################################################
-        self.path_interval_metrics.expected_path_overhead[
-            self.thread_count.value,
-            self.throttle_mode.value,
-            IntervalPath.THROTTLE_ARRIVAL.value,
-        ] = self.throttle_arrival_mean_intervals.mean_actual_interval_ns
-
-        ################################################################
-        # throttle send
-        ################################################################
-        self.path_interval_metrics.expected_path_overhead[
-            self.thread_count.value,
-            self.throttle_mode.value,
-            IntervalPath.THROTTLE_SEND.value,
-        ] = self.throttle_send_mean_intervals.mean_actual_interval_ns
-
-        ################################################################
-        # target arrival
-        ################################################################
-        self.path_interval_metrics.expected_path_overhead[
-            self.thread_count.value,
-            self.throttle_mode.value,
-            IntervalPath.TARGET_ARRIVAL.value,
-        ] = self.target_arrival_mean_intervals.mean_actual_interval_ns
-
-        ################################################################
-        # target return
-        ################################################################
-        self.path_interval_metrics.expected_path_overhead[
-            self.thread_count.value,
-            self.throttle_mode.value,
-            IntervalPath.TARGET_RETURN.value,
-        ] = self.target_return_mean_intervals.mean_actual_interval_ns
-
-        print(
-            "\nload mean intervals: expected_path_overhead np array:\n",
-            self.path_interval_metrics.expected_path_overhead,
-        )
 
     ####################################################################
     # request0c
