@@ -2347,7 +2347,14 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         self.path_intervals: pd.DataFrame
 
-        self.global_summary: pd.DataFrame
+        self.global_summary: pd.DataFrame | pd.Series
+
+        self.expected_row_sums: pd.Series
+
+        self.actual_row_sums: pd.Series
+
+        # 2. Divide df_diff by the row sums across the matching rows (axis=0)
+        self.df_impact: pd.Series
 
         self.idx = -1
 
@@ -2427,7 +2434,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         # print the request intervals
         ################################################################
-        # self.display_request_intervals()
+        if not self.establish_intervals:
+            self.display_request_intervals()
 
         self.idx = -1
         validate_end_time = perf_counter_ns()
@@ -2496,14 +2504,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # Calculate the expected times and intervals for each of the
         # expected and actual times.
 
-        # set the start_times values for the first request
-
-        # set the throttle_arrival_times values for the first request
-        # set the throttle_send_times values for the first request
-        # set the target_arrival_times values for the first request
-        # set the target_return_times values for the first request
-
-        amount_in_bucket_ns = 0.0  # self.target_interval_ns  # init with 1st
+        amount_in_bucket_ns = 0.0
         max_bucket_amount_ns = self.bucket_size * self.target_interval_ns
 
         for idx, request_item in enumerate(self.request_items):
@@ -2676,51 +2677,35 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             columns=self.col_names,
         )
 
-        # 1. Scale the entire DataFrame up front
-        df_scaled = self.path_intervals  # * NS_2_SECS
+        # Scale the entire DataFrame up front
+        # df_scaled = self.path_intervals  # * NS_2_SECS
 
-        # 2. Extract ALL Actual and Expected rows simultaneously using
-        # cross-sections
-        # We drop the level so the indexes match exactly for vector math
-        df_actual = df_scaled.xs(IntervalCat.ACTUAL, level=1)
+        # Extract ALL Actual and Expected rows simultaneously using
+        # cross-sections. We drop the level so the indexes match
+        # exactly for vector math
+        df_actual = self.path_intervals.xs(IntervalCat.ACTUAL, level=1)
 
-        df_expected = df_scaled.xs(IntervalCat.EXPECTED, level=1)
+        df_expected = self.path_intervals.xs(IntervalCat.EXPECTED, level=1)
 
-        # 3. Perform vectorized math across the entire DataFrame
+        # Perform vectorized math across the entire DataFrame
         # instantly
         df_diff = df_actual - df_expected
 
         df_ratio = df_actual.div(df_expected).replace([np.inf, -np.inf], np.nan)
 
-        # 1. Calculate the sum of the expected values for each row
-        expected_row_sums = df_expected.sum(axis=1)
-        total_expected_sum = sum(expected_row_sums)
+        # Calculate the sum of the expected values for each row
+        self.expected_row_sums = df_expected.sum(axis=1)
+        # total_expected_sum = sum(expected_row_sums)
 
-        formatted_summary = expected_row_sums.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-        # print(f"\n*** expected_row_sums:\n {formatted_summary}")
-        #
-        # print(f"\n*** {total_expected_sum=}")
+        self.actual_row_sums = df_actual.sum(axis=1)
 
-        actual_row_sums = df_actual.sum(axis=1)
-
-        formatted_summary = actual_row_sums.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-        # print(f"\n*** actual_row_sums:\n {formatted_summary}")
-
-        # 2. Divide df_diff by the row sums across the matching rows (axis=0)
-        df_impact = df_diff.div(expected_row_sums, axis=0).replace(
+        # Divide df_diff by the row sums across the matching rows
+        # (axis=0)
+        self.df_impact = df_diff.div(self.expected_row_sums, axis=0).replace(
             [np.inf, -np.inf], np.nan
         )
 
-        if not self.establish_intervals:
-            self.display_over_budget_items(
-                expected_row_sums, actual_row_sums, df_impact
-            )
-
-        # 4. Combine everything back into a single multi-indexed
+        # Combine everything back into a single multi-indexed
         # DataFrame. This builds a 5-row block for EVERY request_num
         # simultaneously
 
@@ -2731,7 +2716,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                     IntervalCat.EXPECTED: df_expected,
                     IntervalCat.DIFF: df_diff,
                     IntervalCat.RATIO: df_ratio,
-                    IntervalCat.IMPACT: df_impact,
+                    IntervalCat.IMPACT: self.df_impact,
                 },
                 names=["interval_category"],
             )
@@ -2739,29 +2724,17 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             .sort_index()
         )
 
-        formatted_summary = self.global_summary.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-
-        # 6. Group by request_num and print each section cleanly
-        if not self.establish_intervals:
-            for req_num, group in formatted_summary.groupby(level="request_num"):
-                print(f"\n=== Request Num: {req_num} ===")
-                # Dropping the request_num index level makes the printout look like a clean table
-                print(group.droplevel("request_num"))
-
         summary_intervals_group = self.global_summary.groupby(level="interval_category")
-        # summary_intervals = self.global_summary.groupby(level="interval_category").sum()
 
-        summary_intervals = summary_intervals_group.sum()
+        self.total_request_intervals_sum = summary_intervals_group.sum()
 
-        formatted_summary = summary_intervals.map(
+        formatted_summary = self.total_request_intervals_sum.map(
             lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
         )
 
         # print(f"\n*** summary intervals group:\n {summary_intervals}")
 
-        # print(f"\n*** summary intervals group:\n {formatted_summary}")
+        print(f"\n*** summary intervals group:\n {formatted_summary}")
 
         mean_intervals = summary_intervals_group.mean()
 
@@ -2772,80 +2745,34 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 self.thread_count.value, self.throttle_mode.value
             ] = mean_actual_intervals
 
-        # formatted_summary = mean_intervals.map(
-        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        # )
+        formatted_summary = mean_intervals.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
 
-        # print(f"\n*** mean intervals group:\n {formatted_summary}")
+        print(f"\n*** mean intervals group:\n {formatted_summary}")
         #
         # print(f"\n*** type summary intervals group:\n {type(summary_intervals)}")
         # print(f"\n*** index summary intervals group:\n {summary_intervals.index}")
 
         # df_actual2 = summary_intervals.loc["ACTUAL"]
-        df_actual2 = summary_intervals.loc[IntervalCat.ACTUAL]
-        # print(f"\n*** df_actual2:\n {df_actual2}")
+        df_actual2 = self.total_request_intervals_sum.loc[IntervalCat.ACTUAL]
+        print(f"\n*** df_actual2:\n {df_actual2}")
 
-        df_expected2 = summary_intervals.loc[IntervalCat.EXPECTED]
-        # print(f"\n*** df_expected2:\n {df_expected2}")
+        df_expected2 = self.total_request_intervals_sum.loc[IntervalCat.EXPECTED]
+        print(f"\n*** df_expected2:\n {df_expected2}")
+
+        expected_row_sums2 = df_expected2.sum()
         #
         # # 3. Perform vectorized math across the entire DataFrame instantly
         df_diff2 = df_actual2 - df_expected2
-        # print(f"\n*** df_diff2:\n {df_diff2}")
+        print(f"\n*** df_diff2:\n {df_diff2}")
         df_ratio2 = df_actual2.div(df_expected2).replace([np.inf, -np.inf], np.nan)
-        # print(f"\n*** df_ratio2:\n {df_ratio2}")
+        print(f"\n*** df_ratio2:\n {df_ratio2}")
 
-        # unstacked = self.global_summary.unstack(level="SUMMARY_TYPE")
-        # total_actual = unstacked["ACTUAL"].sum(axis=1)
-        # total_expected = unstacked["EXPECTED"].sum(axis=1)
-        #
-        # slow_test_ids = total_expected[total_actual > (total_expected * 1.10)].index
-        #
-        # print(f"Tests that blew past the 10% threshold: {list(slow_test_ids)}\n")
-        #
-        # # 2. For those slow tests, isolate the 'impact_pct' row to see the true offenders
-        # # We slice the MultiIndex to show only our slow tests and the impact category
-        # culprit_matrix = self.global_summary.loc[(slow_test_ids, "IMPACT"), :]
-        #
-        # print(
-        #     "--- Impact Percentages (Percentage of Total Budget Blown by Interval) ---"
-        # )
-        # print(culprit_matrix.round(4) * 100)  # Convert to clean percentages
-
-        # # Extract unstacked versions to easily do math across rows
-        # # This transforms 'Category' from rows into columns temporarily
-        # df_unstacked = df_scaled.unstack(level="interval_category")
-        #
-        # print(f"\n*** df_unstacked:\n {df_unstacked}")
-        #
-        # # Calculate differences for all intervals
-        # df_diff = df_unstacked[IntervalCat.ACTUAL] - df_unstacked[IntervalCat.EXPECTED]
-        #
-        # # Calculate total expected budget per test (Sum of all 6
-        # # intervals)
-        # total_expected = df_unstacked[IntervalCat.EXPECTED].sum(axis=1)
-        #
-        # # Calculate IMPACT: (Interval Difference / Total Test Budget)
-        # # This tells you exactly what % of the overall budget this
-        # # specific interval blew.
-        # df_impact = df_diff.div(total_expected, axis=0)
-        #
-        # # Rebuild the MultiIndex DataFrame with our new calculated
-        # # categories. Put categories back into the index rows
-        # df_diff.columns = pd.MultiIndex.from_product([["difference"], df_diff.columns])
-        # df_impact.columns = pd.MultiIndex.from_product(
-        #     [["impact_pct"], df_impact.columns]
-        # )
-        #
-        # # Combine everything back together into a clean master DataFrame
-        # df_final = pd.concat(
-        #     [
-        #         df_scaled,
-        #         df_diff.stack(future_stack=True),
-        #         df_impact.stack(future_stack=True),
-        #     ]
-        # ).sort_index()
-        #
-        # print(f"\n*** df_final:\n {df_final}")
+        df_impact2 = df_diff2.div(expected_row_sums2, axis=0).replace(
+            [np.inf, -np.inf], np.nan
+        )
+        print(f"\n*** df_impact2:\n {df_impact2}")
 
         ################################################################
         # create
@@ -3087,10 +3014,11 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ####################################################################
     # display_request_intervals
     ###################################################################
-    def display_request_intervals(self) -> None:  # ruff: ignore[too-many-branches, too-many-locals, too-many-statements]
+    def display_request_intervals(self) -> None:
         """Built line by line display of each request times."""
         flowers(
-            f"Request Interval Times for {self.total_num_requests} requests in TestNum: {self.path_interval_metrics.test_num}"
+            f"Request Interval Times for {self.total_num_requests} requests in "
+            f"TestNum: {self.path_interval_metrics.test_num}"
         )
 
         # 5. Format the entire multi-indexed DataFrame in one shot
@@ -3112,63 +3040,14 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # print mean intervals
         ################################################################
         flowers("Mean Intervals Summary:")
-        # build line 0
-        print(
-            "\n         mean values: "
-            "|           create "
-            "|            start "
-            "| throttle_arrival "
-            "|    throttle_send "
-            "|   target_arrival "
-            "|    target_return |"
-        )
 
-        # build line 1
-        print(
-            f"            expected: "
-            f"| {self.create_mean_intervals.mean_expected_interval_sec:16.9f} "
-            f"| {self.start_mean_intervals.mean_expected_interval_sec:16.9f} "
-            f"| {self.throttle_arrival_mean_intervals.mean_expected_interval_sec:16.9f} "
-            f"| {self.throttle_send_mean_intervals.mean_expected_interval_sec:16.9f} "
-            f"| {self.target_arrival_mean_intervals.mean_expected_interval_sec:16.9f} "
-            f"| {self.target_return_mean_intervals.mean_expected_interval_sec:16.9f} |"
-        )
-
-        # build line 2
-
-        print(
-            f"              actual: "
-            f"| {self.create_mean_intervals.mean_actual_interval_sec:16.9f} "
-            f"| {self.start_mean_intervals.mean_actual_interval_sec:16.9f} "
-            f"| {self.throttle_arrival_mean_intervals.mean_actual_interval_sec:16.9f} "
-            f"| {self.throttle_send_mean_intervals.mean_actual_interval_sec:16.9f} "
-            f"| {self.target_arrival_mean_intervals.mean_actual_interval_sec:16.9f} "
-            f"| {self.target_return_mean_intervals.mean_actual_interval_sec:16.9f} |"
-        )
-
-        # build line 3
-
-        print(
-            f"          difference: "
-            f"| {self.create_mean_intervals.interval_diff_sec:16.9f} "
-            f"| {self.start_mean_intervals.interval_diff_sec:16.9f} "
-            f"| {self.throttle_arrival_mean_intervals.interval_diff_sec:16.9f} "
-            f"| {self.throttle_send_mean_intervals.interval_diff_sec:16.9f} "
-            f"| {self.target_arrival_mean_intervals.interval_diff_sec:16.9f} "
-            f"| {self.target_return_mean_intervals.interval_diff_sec:16.9f} |"
-        )
-
-        # build line 4
-
-        print(
-            f"               ratio: "
-            f"| {self.create_mean_intervals.interval_diff_ratio:16.9f} "
-            f"| {self.start_mean_intervals.interval_diff_ratio:16.9f} "
-            f"| {self.throttle_arrival_mean_intervals.interval_diff_ratio:16.9f} "
-            f"| {self.throttle_send_mean_intervals.interval_diff_ratio:16.9f} "
-            f"| {self.target_arrival_mean_intervals.interval_diff_ratio:16.9f} "
-            f"| {self.target_return_mean_intervals.interval_diff_ratio:16.9f} |"
-        )
+        ################################################################
+        # print over budget report
+        ################################################################
+        if not self.establish_intervals:
+            self.display_over_budget_items(
+                self.expected_row_sums, self.actual_row_sums, self.df_impact
+            )
 
         sum_mean_expected_intervals = (
             self.create_mean_intervals.mean_expected_interval_sec
@@ -3217,282 +3096,6 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         total_act_throttle_delay_sec = self.total_actual_throttle_delay_ns * NS_2_SECS
         print(f"{total_exp_throttle_delay_sec=:0.9f}")
         print(f"{total_act_throttle_delay_sec=:0.9f}")
-
-        self.display_summary_stats()
-
-    ####################################################################
-    # display_summary_stats
-    ####################################################################
-    def display_summary_stats(self) -> None:
-
-        flowers("Total Run Intervals Summary:")
-        # build line 0
-        print(
-            "\n         mean values: "
-            "|           create "
-            "|            start "
-            "| throttle_arrival "
-            "|    throttle_send "
-            "|   target_arrival "
-            "|    target_return |"
-        )
-
-        ################################################################
-        # create
-        ################################################################
-        for test_num in range(1, self.path_interval_metrics.test_num + 1):
-            # build line 0
-            print(
-                f"\n      {test_num=:4.0f} : "
-                "|           create "
-                "|            start "
-                "| throttle_arrival "
-                "|    throttle_send "
-                "|   target_arrival "
-                "|    target_return |"
-            )
-
-            create_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.CREATE][IntervalCat.EXPECTED]
-                * NS_2_SECS
-            )
-
-            start_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.START][IntervalCat.EXPECTED]
-                * NS_2_SECS
-            )
-
-            t_arr_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.THROTTLE_ARRIVAL][IntervalCat.EXPECTED]
-                * NS_2_SECS
-            )
-
-            t_send_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.THROTTLE_SEND][IntervalCat.EXPECTED]
-                * NS_2_SECS
-            )
-
-            targ_arr_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.TARGET_ARRIVAL][IntervalCat.EXPECTED]
-                * NS_2_SECS
-            )
-
-            targ_ret_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.TARGET_RETURN][IntervalCat.EXPECTED]
-                * NS_2_SECS
-            )
-
-            # build line 1
-            print(
-                f"            expected: "
-                f"| {create_val:16.9f} "
-                f"| {start_val:16.9f} "
-                f"| {t_arr_val:16.9f} "
-                f"| {t_send_val:16.9f} "
-                f"| {targ_arr_val:16.9f} "
-                f"| {targ_ret_val:16.9f} |"
-            )
-
-            # build line 2
-
-            create_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.CREATE][IntervalCat.ACTUAL]
-                * NS_2_SECS
-            )
-
-            start_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.START][IntervalCat.ACTUAL]
-                * NS_2_SECS
-            )
-
-            t_arr_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.THROTTLE_ARRIVAL][IntervalCat.ACTUAL]
-                * NS_2_SECS
-            )
-
-            t_send_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.THROTTLE_SEND][IntervalCat.ACTUAL]
-                * NS_2_SECS
-            )
-
-            targ_arr_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.TARGET_ARRIVAL][IntervalCat.ACTUAL]
-                * NS_2_SECS
-            )
-
-            targ_ret_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.TARGET_RETURN][IntervalCat.ACTUAL]
-                * NS_2_SECS
-            )
-
-            print(
-                f"              actual: "
-                f"| {create_val:16.9f} "
-                f"| {start_val:16.9f} "
-                f"| {t_arr_val:16.9f} "
-                f"| {t_send_val:16.9f} "
-                f"| {targ_arr_val:16.9f} "
-                f"| {targ_ret_val:16.9f} |"
-            )
-
-            # build line 3
-
-            create_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.CREATE][IntervalCat.DIFF]
-                * NS_2_SECS
-            )
-
-            start_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.START][IntervalCat.DIFF]
-                * NS_2_SECS
-            )
-
-            t_arr_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.THROTTLE_ARRIVAL][IntervalCat.DIFF]
-                * NS_2_SECS
-            )
-
-            t_send_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.THROTTLE_SEND][IntervalCat.DIFF]
-                * NS_2_SECS
-            )
-
-            targ_arr_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.TARGET_ARRIVAL][IntervalCat.DIFF]
-                * NS_2_SECS
-            )
-
-            targ_ret_val = (
-                self.path_interval_metrics.zero_path_intervals[StateCat.RESULTS][
-                    test_num
-                ][IntervalPath.TARGET_RETURN][IntervalCat.DIFF]
-                * NS_2_SECS
-            )
-
-            print(
-                f"          difference: "
-                f"| {create_val:16.9f} "
-                f"| {start_val:16.9f} "
-                f"| {t_arr_val:16.9f} "
-                f"| {t_send_val:16.9f} "
-                f"| {targ_arr_val:16.9f} "
-                f"| {targ_ret_val:16.9f} |"
-            )
-
-            # build line 4
-
-            create_val = self.path_interval_metrics.zero_path_intervals[
-                StateCat.RESULTS
-            ][test_num][IntervalPath.CREATE][IntervalCat.RATIO]
-
-            start_val = self.path_interval_metrics.zero_path_intervals[
-                StateCat.RESULTS
-            ][test_num][IntervalPath.START][IntervalCat.RATIO]
-
-            t_arr_val = self.path_interval_metrics.zero_path_intervals[
-                StateCat.RESULTS
-            ][test_num][IntervalPath.THROTTLE_ARRIVAL][IntervalCat.RATIO]
-
-            t_send_val = self.path_interval_metrics.zero_path_intervals[
-                StateCat.RESULTS
-            ][test_num][IntervalPath.THROTTLE_SEND][IntervalCat.RATIO]
-
-            targ_arr_val = self.path_interval_metrics.zero_path_intervals[
-                StateCat.RESULTS
-            ][test_num][IntervalPath.TARGET_ARRIVAL][IntervalCat.RATIO]
-
-            targ_ret_val = self.path_interval_metrics.zero_path_intervals[
-                StateCat.RESULTS
-            ][test_num][IntervalPath.TARGET_RETURN][IntervalCat.RATIO]
-
-            print(
-                f"               ratio: "
-                f"| {create_val:16.9f} "
-                f"| {start_val:16.9f} "
-                f"| {t_arr_val:16.9f} "
-                f"| {t_send_val:16.9f} "
-                f"| {targ_arr_val:16.9f} "
-                f"| {targ_ret_val:16.9f} |"
-            )
-
-            # build line 5
-
-            print(
-                f"     total run ratio: "
-                f"| {self.total_run_create_mean_intervals.interval_diff_ratio:16.9f} "
-                f"| {self.total_run_start_mean_intervals.interval_diff_ratio:16.9f} "
-                f"| {self.total_run_throttle_arrival_mean_intervals.interval_diff_ratio:16.9f} "
-                f"| {self.total_run_throttle_send_mean_intervals.interval_diff_ratio:16.9f} "
-                f"| {self.total_run_target_arrival_mean_intervals.interval_diff_ratio:16.9f} "
-                f"| {self.total_run_target_return_mean_intervals.interval_diff_ratio:16.9f} |"
-            )
-            # build line 6
-            create_r_diff = (
-                create_val / self.total_run_create_mean_intervals.interval_diff_ratio
-            )
-            start_r_diff = (
-                start_val / self.total_run_start_mean_intervals.interval_diff_ratio
-            )
-            t_arr_r_diff = (
-                t_arr_val
-                / self.total_run_throttle_arrival_mean_intervals.interval_diff_ratio
-            )
-            t_send_r_diff = (
-                t_send_val
-                / self.total_run_throttle_send_mean_intervals.interval_diff_ratio
-            )
-            targ_arr_r_diff = (
-                targ_arr_val
-                / self.total_run_target_arrival_mean_intervals.interval_diff_ratio
-            )
-            targ_ret_r_diff = (
-                targ_ret_val
-                / self.total_run_target_return_mean_intervals.interval_diff_ratio
-            )
-
-            print(
-                f"          ratio diff: "
-                f"| {create_r_diff:16.9f} "
-                f"| {start_r_diff:16.9f} "
-                f"| {t_arr_r_diff:16.9f} "
-                f"| {t_send_r_diff:16.9f} "
-                f"| {targ_arr_r_diff:16.9f} "
-                f"| {targ_ret_r_diff:16.9f} |"
-            )
 
     ####################################################################
     # process_request_items
