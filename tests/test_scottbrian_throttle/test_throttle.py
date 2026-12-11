@@ -2347,7 +2347,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         self.path_intervals: pd.DataFrame
 
-        self.global_summary: pd.DataFrame | pd.Series
+        self.request_items_stats: pd.DataFrame | pd.Series
+
+        self.request_items_summary_stats: pd.DataFrame | pd.Series
 
         self.expected_row_sums: pd.Series
 
@@ -2709,7 +2711,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # DataFrame. This builds a 5-row block for EVERY request_num
         # simultaneously
 
-        self.global_summary = (
+        self.request_items_stats = (
             pd.concat(
                 {
                     IntervalCat.ACTUAL: df_actual,
@@ -2724,7 +2726,12 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             .sort_index()
         )
 
-        summary_intervals_group = self.global_summary.groupby(level="interval_category")
+        ################################################################
+        # build summary dataframe for all requests
+        ################################################################
+        summary_intervals_group = self.request_items_stats.groupby(
+            level="interval_category"
+        )
 
         self.total_request_intervals_sum = summary_intervals_group.sum()
 
@@ -2754,25 +2761,42 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # print(f"\n*** type summary intervals group:\n {type(summary_intervals)}")
         # print(f"\n*** index summary intervals group:\n {summary_intervals.index}")
 
-        # df_actual2 = summary_intervals.loc["ACTUAL"]
-        df_actual2 = self.total_request_intervals_sum.loc[IntervalCat.ACTUAL]
-        print(f"\n*** df_actual2:\n {df_actual2}")
+        # df_actual_summary = summary_intervals.loc["ACTUAL"]
+        df_actual_summary = self.total_request_intervals_sum.loc[IntervalCat.ACTUAL]
+        print(f"\n*** df_actual_summary:\n {df_actual_summary}")
 
-        df_expected2 = self.total_request_intervals_sum.loc[IntervalCat.EXPECTED]
-        print(f"\n*** df_expected2:\n {df_expected2}")
+        df_expected_summary = self.total_request_intervals_sum.loc[IntervalCat.EXPECTED]
+        print(f"\n*** df_expected_summary:\n {df_expected_summary}")
 
-        expected_row_sums2 = df_expected2.sum()
+        expected_row_sums2 = df_expected_summary.sum()
         #
         # # 3. Perform vectorized math across the entire DataFrame instantly
-        df_diff2 = df_actual2 - df_expected2
-        print(f"\n*** df_diff2:\n {df_diff2}")
-        df_ratio2 = df_actual2.div(df_expected2).replace([np.inf, -np.inf], np.nan)
-        print(f"\n*** df_ratio2:\n {df_ratio2}")
-
-        df_impact2 = df_diff2.div(expected_row_sums2, axis=0).replace(
+        df_diff_summary = df_actual_summary - df_expected_summary
+        print(f"\n*** df_diff_summary:\n {df_diff_summary}")
+        df_ratio_summary = df_actual_summary.div(df_expected_summary).replace(
             [np.inf, -np.inf], np.nan
         )
-        print(f"\n*** df_impact2:\n {df_impact2}")
+        print(f"\n*** df_ratio_summary:\n {df_ratio_summary}")
+
+        df_impact_summary = df_diff_summary.div(expected_row_sums2, axis=0).replace(
+            [np.inf, -np.inf], np.nan
+        )
+        print(f"\n*** df_impact_summary:\n {df_impact_summary}")
+
+        self.request_items_summary_stats = (
+            pd.concat(
+                {
+                    IntervalCat.ACTUAL: df_actual_summary,
+                    IntervalCat.EXPECTED: df_expected_summary,
+                    IntervalCat.DIFF: df_diff_summary,
+                    IntervalCat.RATIO: df_ratio_summary,
+                    IntervalCat.IMPACT: df_impact_summary,
+                },
+                names=["interval_category"],
+            )
+            .reorder_levels(["interval_category"])
+            .sort_index()
+        )
 
         ################################################################
         # create
@@ -3022,7 +3046,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         )
 
         # 5. Format the entire multi-indexed DataFrame in one shot
-        formatted_summary = self.global_summary.map(
+        formatted_summary = self.request_items_stats.map(
             lambda x: f"{x:16.9f}" if not pd.isna(x) else f"{'NaN':>16}"
         )
 
@@ -3037,9 +3061,15 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             print(group.droplevel("request_num"))
 
         ################################################################
-        # print mean intervals
+        # print summary
         ################################################################
-        flowers("Mean Intervals Summary:")
+        flowers("\nRequests Summary:\n")
+
+        formatted_summary = self.request_items_summary_stats.map(
+            lambda x: f"{x:16.9f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+
+        print(formatted_summary)
 
         ################################################################
         # print over budget report
