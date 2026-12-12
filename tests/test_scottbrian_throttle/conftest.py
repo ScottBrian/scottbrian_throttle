@@ -92,16 +92,6 @@ def thread_exc(
 
 
 ########################################################################
-# test_state fixture
-########################################################################
-class StateCat(Enum):
-    """Choose the test mode for sync or async."""
-
-    ZERO_PATH = auto()
-    RESULTS = auto()
-
-
-########################################################################
 # ENUM for thread args
 ########################################################################
 class ThreadCount(Enum):
@@ -114,85 +104,15 @@ class ThreadCount(Enum):
 
 
 ########################################################################
-# test_state fixture
+# PathIntervalMetrics
 ########################################################################
-class RunMode(Enum):
-    """Choose the test mode for sync or async."""
-
-    SYNC = 0
-    SYNC_CONVERT = auto()
-    ASYNC = auto()
-
-
-class IntervalPath(Enum):
-    """Choose the zero intervals for the path stage."""
-
-    CREATE = 0
-    START = auto()
-    THROTTLE_ARRIVAL = auto()
-    THROTTLE_SEND = auto()
-    TARGET_ARRIVAL = auto()
-    TARGET_RETURN = auto()
-
-
-class IntervalCat(Enum):
-    """Choose the zero intervals for the path stage."""
-
-    EXPECTED = 0
-    ACTUAL = auto()
-    DIFF = auto()
-    RATIO = auto()
-    IMPACT = auto()
-
-    # __lt__ required for pandas groupby
-    def __lt__(self, other):
-        if self.__class__ is other.__class__:
-            return self.value < other.value
-        return NotImplemented
-
-
-def nested_dict() -> defaultdict:
-    """Return a defaultdict."""
-    return defaultdict(nested_dict)
-
-
 class PathIntervalMetrics:
     """Baseline intervals to use for zero delay path values."""
 
     def __init__(self) -> None:
         """Initialize the BaseLineIntervals."""
-
-        col_names = list(IntervalPath)
-
-        expected_path_overhead_index = pd.MultiIndex.from_product(
-            iterables=[
-                list(ThreadCount),
-                list(RunMode),
-            ],
-            names=["thread_count", "run_mode"],
-        )
-
-        # self.expected_path_overhead = pd.DataFrame(
-        #     data=np.zeros(
-        #         shape=(math.prod(expected_path_overhead_index.levshape), len(col_names))
-        #     ),
-        #     index=expected_path_overhead_index,
-        #     columns=col_names,
-        # )
-
-        self.path_interval_summary = pd.DataFrame(
-            index=pd.MultiIndex.from_product(
-                iterables=[
-                    [1],
-                    list(IntervalCat),
-                ],
-                names=["test_num", "interval_cat"],
-            ),
-            columns=col_names,
-        )
         self.expected_path_overhead = np.zeros((9, 3, 6), dtype=np.float64)
 
-        self.zero_path_intervals = nested_dict()
         self.test_num: int = 0
 
 
