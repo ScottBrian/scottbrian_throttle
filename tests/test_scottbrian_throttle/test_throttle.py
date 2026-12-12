@@ -33,6 +33,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 import pytest
+from pandas.io.sas.sas_constants import column_name_text_subheader_length
 from pydantic import ValidationError
 from scottbrian_utils.diag_msg import get_caller_info
 from scottbrian_utils.entry_trace import etrace
@@ -2355,8 +2356,13 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         self.actual_row_sums: pd.Series
 
-        # 2. Divide df_diff by the row sums across the matching rows (axis=0)
         self.df_impact: pd.Series
+
+        self.df_expected_summary_sum: pd.Series
+
+        self.df_actual_summary_sum: pd.Series
+
+        self.df_impact_summary: pd.Series
 
         self.idx = -1
 
@@ -2680,14 +2686,15 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         )
 
         # Scale the entire DataFrame up front
-        # df_scaled = self.path_intervals  # * NS_2_SECS
+        df_scaled = self.path_intervals * NS_2_SECS
 
         # Extract ALL Actual and Expected rows simultaneously using
         # cross-sections. We drop the level so the indexes match
         # exactly for vector math
-        df_actual = self.path_intervals.xs(IntervalCat.ACTUAL, level=1)
+        df_actual = df_scaled.xs(IntervalCat.ACTUAL, level=1)
+        # print(f"\n*** df_actual:\n {df_actual}")
 
-        df_expected = self.path_intervals.xs(IntervalCat.EXPECTED, level=1)
+        df_expected = df_scaled.xs(IntervalCat.EXPECTED, level=1)
 
         # Perform vectorized math across the entire DataFrame
         # instantly
@@ -2695,11 +2702,13 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         df_ratio = df_actual.div(df_expected).replace([np.inf, -np.inf], np.nan)
 
-        # Calculate the sum of the expected values for each row
+        # Calculate the sum of the actual and expected values for each
+        # row
+        self.actual_row_sums = df_actual.sum(axis=1)
+        # print(f"\n*** self.actual_row_sums:\n {self.actual_row_sums}")
+
         self.expected_row_sums = df_expected.sum(axis=1)
         # total_expected_sum = sum(expected_row_sums)
-
-        self.actual_row_sums = df_actual.sum(axis=1)
 
         # Divide df_diff by the row sums across the matching rows
         # (axis=0)
@@ -2732,6 +2741,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         summary_intervals_group = self.request_items_stats.groupby(
             level="interval_category"
         )
+        # print(f"\n*** summary_intervals_group:\n {summary_intervals_group}")
+        # print(f"\n*** type(summary_intervals_group):\n {type(summary_intervals_group)}")
 
         self.total_request_intervals_sum = summary_intervals_group.sum()
 
@@ -2739,14 +2750,21 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
         )
 
-        # print(f"\n*** summary intervals group:\n {summary_intervals}")
-
-        print(f"\n*** summary intervals group:\n {formatted_summary}")
+        print(
+            f"\n*** formatted self.total_request_intervals_sum:\n {formatted_summary}"
+        )
+        # print(
+        #     f"\n*** type(self.total_request_intervals_sum):\n {type(self.total_request_intervals_sum)}"
+        # )
 
         mean_intervals = summary_intervals_group.mean()
+        # print(f"\n*** mean_intervals:\n {mean_intervals}")
+        # print(f"\n*** type(mean_intervals):\n {type(mean_intervals)}")
 
         if self.establish_intervals:
-            mean_actual_intervals = mean_intervals.loc[IntervalCat.ACTUAL]
+            mean_actual_intervals = mean_intervals.loc[IntervalCat.ACTUAL] * SECS_2_NS
+
+            # print(f"\n*** mean_actual_intervals: {mean_actual_intervals}")
 
             self.path_interval_metrics.expected_path_overhead[
                 self.thread_count.value, self.throttle_mode.value
@@ -2756,47 +2774,66 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
         )
 
-        print(f"\n*** mean intervals group:\n {formatted_summary}")
+        # print(f"\n*** formatted mean intervals:\n {formatted_summary}")
         #
         # print(f"\n*** type summary intervals group:\n {type(summary_intervals)}")
         # print(f"\n*** index summary intervals group:\n {summary_intervals.index}")
 
-        # df_actual_summary = summary_intervals.loc["ACTUAL"]
+        # self.df_actual_summary = summary_intervals.loc["ACTUAL"]
         df_actual_summary = self.total_request_intervals_sum.loc[IntervalCat.ACTUAL]
-        print(f"\n*** df_actual_summary:\n {df_actual_summary}")
+        # print(f"\n*** df_actual_summary:\n {df_actual_summary}")
+        # print(f"\n*** type(df_actual_summary):\n {type(df_actual_summary)}")
+
+        self.df_actual_summary_sum = df_actual_summary.sum()
+        # print(f"\n*** self.df_actual_summary_sum:\n {self.df_actual_summary_sum}")
+        # print(
+        #     f"\n*** type(self.df_actual_summary_sum):\n {type(self.df_actual_summary_sum)}"
+        # )
 
         df_expected_summary = self.total_request_intervals_sum.loc[IntervalCat.EXPECTED]
-        print(f"\n*** df_expected_summary:\n {df_expected_summary}")
+        # print(f"\n*** df_expected_summary:\n {df_expected_summary}")
 
-        expected_row_sums2 = df_expected_summary.sum()
+        self.df_expected_summary_sum = df_expected_summary.sum()
+        # print(f"\n*** self.df_actual_summary_sum:\n {self.df_actual_summary_sum}")
+
         #
         # # 3. Perform vectorized math across the entire DataFrame instantly
         df_diff_summary = df_actual_summary - df_expected_summary
-        print(f"\n*** df_diff_summary:\n {df_diff_summary}")
+        # print(f"\n*** df_diff_summary:\n {df_diff_summary}")
         df_ratio_summary = df_actual_summary.div(df_expected_summary).replace(
             [np.inf, -np.inf], np.nan
         )
         print(f"\n*** df_ratio_summary:\n {df_ratio_summary}")
 
-        df_impact_summary = df_diff_summary.div(expected_row_sums2, axis=0).replace(
-            [np.inf, -np.inf], np.nan
-        )
+        df_impact_summary = df_diff_summary.div(
+            self.df_expected_summary_sum, axis=0
+        ).replace([np.inf, -np.inf], np.nan)
         print(f"\n*** df_impact_summary:\n {df_impact_summary}")
 
-        self.request_items_summary_stats = (
-            pd.concat(
-                {
-                    IntervalCat.ACTUAL: df_actual_summary,
-                    IntervalCat.EXPECTED: df_expected_summary,
-                    IntervalCat.DIFF: df_diff_summary,
-                    IntervalCat.RATIO: df_ratio_summary,
-                    IntervalCat.IMPACT: df_impact_summary,
-                },
-                names=["interval_category"],
-            )
-            .reorder_levels(["interval_category"])
-            .sort_index()
+        self.total_request_intervals_sum.loc[IntervalCat.RATIO] = df_ratio_summary
+        self.total_request_intervals_sum.loc[IntervalCat.IMPACT] = df_impact_summary
+
+        formatted_summary = self.total_request_intervals_sum.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
         )
+
+        print(
+            f"\n*** formatted self.total_request_intervals_sum:\n {formatted_summary}"
+        )
+        # print(
+        #     f"\n*** type(self.total_request_intervals_sum):\n {type(self.total_request_intervals_sum)}"
+        # )
+
+        # self.request_items_summary_stats = pd.concat(
+        #     {
+        #         IntervalCat.ACTUAL: df_actual_summary,
+        #         IntervalCat.EXPECTED: df_expected_summary,
+        #         IntervalCat.DIFF: df_diff_summary,
+        #         IntervalCat.RATIO: df_ratio_summary,
+        #         IntervalCat.IMPACT: df_impact_summary,
+        #     },
+        #     names=["interval_category"],
+        # ).sort_index()
 
         ################################################################
         # create
@@ -3063,13 +3100,13 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         # print summary
         ################################################################
-        flowers("\nRequests Summary:\n")
+        flowers("Requests Summary:")
 
-        formatted_summary = self.request_items_summary_stats.map(
-            lambda x: f"{x:16.9f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
+        # formatted_summary = self.request_items_summary_stats.map(
+        #     lambda x: f"{x:16.9f}" if not pd.isna(x) else f"{'NaN':>16}"
+        # )
 
-        print(formatted_summary)
+        # print(formatted_summary)
 
         ################################################################
         # print over budget report
@@ -3078,6 +3115,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             self.display_over_budget_items(
                 self.expected_row_sums, self.actual_row_sums, self.df_impact
             )
+
+            # self.display_over_budget_items(
+            #     self.expected_row_sums, self.actual_row_sums, self.df_impact
+            # )
 
         sum_mean_expected_intervals = (
             self.create_mean_intervals.mean_expected_interval_sec
