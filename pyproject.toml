@@ -24,6 +24,7 @@ dependencies = [
     "scottbrian-utils ~=7.1",
     "wrapt ~=2.5",
     "mypy>=2.3.1",
+    "matplotlib>=3.11.2",
 ]
 
 
