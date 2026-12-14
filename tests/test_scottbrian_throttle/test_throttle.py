@@ -205,14 +205,14 @@ class RequestItem:
     throttle_arrival_time_ns: float = 0.0
 
     # throttle send time is when the throttle calls the target
-    throttle_send_time: float = 0.0
+    throttle_send_time_ns: float = 0.0
 
     # target arrival time is when target is entered from the throttle
-    target_arrival_time: float = 0.0
+    target_arrival_time_ns: float = 0.0
 
     # request return time is when the target has finished and returns to
     # the caller. The time includes a target delay, if one.
-    target_return_time: float = 0.0
+    target_return_time_ns: float = 0.0
 
     throttle_mode: RunMode = RunMode.SYNC
 
@@ -250,6 +250,35 @@ req_style_map: dict[RequestStyle, tuple[str, str, str]] = {
 
 
 random.seed(42)
+
+
+########################################################################
+# async_pause
+########################################################################
+async def async_pause(interval: float) -> None:
+    """Sleep in async like Pauser.
+
+    Args:
+        interval: number of seconds to sleep
+
+    """
+    now_time = time.perf_counter_ns()  # start the timing
+    # if interval < 0:
+    #     raise IncorrectInput(
+    #         f"The interval arg of {interval} is not valid - "
+    #         f"please provide a non-negative value."
+    #     )
+
+    min_interval_secs = 0.03
+    part_time_factor = 0.4
+    stop_time = now_time + (interval * SECS_2_NS)
+    while now_time < stop_time:
+        remaining_time = (stop_time - now_time) * NS_2_SECS
+        if min_interval_secs < remaining_time:
+            part_time = remaining_time * part_time_factor
+            # self.total_sleep_time += part_time  # metrics
+            await asyncio.sleep(part_time)
+        now_time = time.perf_counter_ns()
 
 
 ########################################################################
@@ -1029,10 +1058,32 @@ class TestThrottle:
         )
 
         ################################################################
-        # pauser for 3 seconds to avoid extra time in second request
+        # prime the pump
         ################################################################
-        pauser = Pauser()
-        pauser.pause(3)
+        def oil_wheels() -> None:
+            Pauser().pause(interval=0.01)
+
+        async def async_oil_wheels() -> None:
+            await asyncio.sleep(0.01)
+
+        if throttle_mode == RunMode.SYNC:
+            for idx in range(10):
+                a_throttle.sync_send_request(oil_wheels)
+
+        else:
+
+            async def pre_test() -> None:
+                if throttle_mode == RunMode.SYNC_CONVERT:
+                    await a_throttle.async_send_request(oil_wheels)
+                else:
+                    await a_throttle.async_send_request(async_oil_wheels)
+
+            for idx in range(10):
+                asyncio.run(pre_test())
+
+        a_throttle._next_target_time_ns = (
+            perf_counter_ns() - a_throttle.lb_adjustment_ns
+        )
 
         if thread_count.value == 0:
             logger.debug("throttle_router making requests")
@@ -1132,19 +1183,21 @@ class TestThrottle:
         )
 
         for idx, s_interval in enumerate(request_validator.send_intervals):
+            create_time_ns = perf_counter_ns()
             request_item = RequestItem(
                 req_id=idx,
                 throttle_mode=throttle_mode,
                 target_delay_time_ns=targ_delay_intervals[idx] * SECS_2_NS,
             )
-            request_item.create_time_ns = perf_counter_ns()
+            request_item.create_time_ns = create_time_ns
 
             if s_interval > 0.0:
                 request_item.pause_delay_ns = s_interval * SECS_2_NS
                 if throttle_mode == RunMode.SYNC:
                     pauser.pause(s_interval)
                 else:
-                    asyncio.run(asyncio.sleep(s_interval))
+                    # asyncio.run(asyncio.sleep(s_interval))
+                    asyncio.run(async_pause(s_interval))
             request_item.start_time_ns = perf_counter_ns()
             request_validator.request_deque.appendleft(request_item)
             if throttle_mode == RunMode.SYNC:
@@ -1235,7 +1288,8 @@ class TestThrottle:
 
             if s_interval > 0.0:
                 request_item.pause_delay_ns = s_interval * SECS_2_NS
-                await asyncio.sleep(s_interval)
+                # await asyncio.sleep(s_interval)
+                await async_pause(s_interval)
 
             request_item.start_time_ns = perf_counter_ns()
 
@@ -1287,7 +1341,8 @@ class TestPieThrottle:
             request_item = request_validator.set_idx_and_times()
             if request_item.target_delay_time_ns > 0:
                 # await asyncio.sleep(request_item.target_delay_time_ns * NS_2_SECS)
-                Pauser().pause_ns(request_item.target_delay_time_ns)
+                await async_pause(request_item.target_delay_time_ns * NS_2_SECS)
+                # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 0
 
         @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
@@ -1306,7 +1361,8 @@ class TestPieThrottle:
             assert req_id == request_item.req_id
             if request_item.target_delay_time_ns > 0:
                 # await asyncio.sleep(request_item.target_delay_time_ns * NS_2_SECS)
-                Pauser().pause_ns(request_item.target_delay_time_ns)
+                await async_pause(request_item.target_delay_time_ns * NS_2_SECS)
+                # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 1
 
         @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
@@ -1327,7 +1383,8 @@ class TestPieThrottle:
             assert reqs_per_sec == request_validator.reqs_per_sec
             if request_item.target_delay_time_ns > 0:
                 # await asyncio.sleep(request_item.target_delay_time_ns * NS_2_SECS)
-                Pauser().pause_ns(request_item.target_delay_time_ns)
+                await async_pause(request_item.target_delay_time_ns * NS_2_SECS)
+                # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 2
 
         @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
@@ -1348,7 +1405,8 @@ class TestPieThrottle:
             assert req_id == request_item.req_id
             if request_item.target_delay_time_ns > 0:
                 # await asyncio.sleep(request_item.target_delay_time_ns * NS_2_SECS)
-                Pauser().pause_ns(request_item.target_delay_time_ns)
+                await async_pause(request_item.target_delay_time_ns * NS_2_SECS)
+                # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 3
 
         @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
@@ -1369,7 +1427,8 @@ class TestPieThrottle:
             assert interval * SECS_2_NS == request_item.pause_delay_ns
             if request_item.target_delay_time_ns > 0:
                 # await asyncio.sleep(request_item.target_delay_time_ns * NS_2_SECS)
-                Pauser().pause_ns(request_item.target_delay_time_ns)
+                await async_pause(request_item.target_delay_time_ns * NS_2_SECS)
+                # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 4
 
         @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
@@ -1391,7 +1450,8 @@ class TestPieThrottle:
             assert interval * SECS_2_NS == request_item.pause_delay_ns
             if request_item.target_delay_time_ns > 0:
                 # await asyncio.sleep(request_item.target_delay_time_ns * NS_2_SECS)
-                Pauser().pause_ns(request_item.target_delay_time_ns)
+                await async_pause(request_item.target_delay_time_ns * NS_2_SECS)
+                # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 5
 
         @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
@@ -1421,7 +1481,8 @@ class TestPieThrottle:
             assert interval * SECS_2_NS == request_item.pause_delay_ns
             if request_item.target_delay_time_ns > 0:
                 # await asyncio.sleep(request_item.target_delay_time_ns * NS_2_SECS)
-                Pauser().pause_ns(request_item.target_delay_time_ns)
+                await async_pause(request_item.target_delay_time_ns * NS_2_SECS)
+                # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 6
 
         @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
@@ -1526,6 +1587,17 @@ class TestPieThrottle:
 
         call_args = f"target_func{req_style_map[request_style_arg][1]}"
 
+        if throttle_mode_arg == RunMode.SYNC:
+            with target_func.throttle.sync_lock:
+                time.sleep(3)
+        else:
+
+            async def pre_lock_wait() -> None:
+                async with target_func.throttle.async_lock:
+                    await asyncio.sleep(3)
+
+            asyncio.run(pre_lock_wait())
+
         for request_id, s_interval in enumerate(send_intervals):
             create_time_ns = perf_counter_ns()
             request_item = RequestItem(
@@ -1537,11 +1609,11 @@ class TestPieThrottle:
 
             if s_interval > 0.0:
                 request_item.pause_delay_ns = s_interval * SECS_2_NS
-                pauser.pause(s_interval)
-                # if throttle_mode_arg == RunMode.SYNC:
-                #     pauser.pause(s_interval)
-                # else:
-                #     asyncio.run(asyncio.sleep(s_interval))
+                if throttle_mode_arg == RunMode.SYNC:
+                    pauser.pause(s_interval)
+                else:
+                    # asyncio.run(asyncio.sleep(s_interval))
+                    asyncio.run(async_pause(s_interval))
 
             request_item.start_time_ns = perf_counter_ns()
             request_validator.request_deque.appendleft(request_item)
@@ -1646,9 +1718,21 @@ class TestPieThrottle:
             t_throttle=t_throttle,
             path_interval_metrics=path_interval_metrics,
         )
+
         ################################################################
-        # Invoke the functions
+        # Get lock and pause to prime the pump
         ################################################################
+        if throttle_mode_arg == RunMode.SYNC:
+            with t_throttle.sync_lock:
+                time.sleep(3)
+        else:
+
+            async def pre_lock_wait() -> None:
+                async with t_throttle.async_lock:
+                    await asyncio.sleep(3)
+
+            asyncio.run(pre_lock_wait())
+
         ################################################################
         # Invoke f0
         ################################################################
@@ -1797,6 +1881,20 @@ class TestPieThrottle:
                         Class0.num_class0 += 1
 
                 self.pauser = Pauser()
+
+                ################################################################
+                # Get lock and pause to prime the pump
+                ################################################################
+                if throttle_mode == RunMode.SYNC:
+                    with a_throttle.sync_lock:
+                        time.sleep(3)
+                else:
+
+                    async def pre_lock_wait() -> None:
+                        async with a_throttle.async_lock:
+                            await asyncio.sleep(3)
+
+                    asyncio.run(pre_lock_wait())
 
             @throttle(
                 reqs_per_sec=reqs_per_sec_2_arg,
@@ -2290,6 +2388,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.total_expected_throttle_delay_ns: float = 0.0
         self.total_actual_throttle_delay_ns: float = 0.0
 
+        self.over_budget_alert: bool = False
+
         self.col_names = list(IntervalPath)
 
         self.path_intervals_np = np.zeros(
@@ -2392,6 +2492,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         if not self.establish_intervals:
             self.display_request_intervals()
+
+        assert not self.over_budget_alert
 
         self.idx = -1
         validate_end_time = perf_counter_ns()
@@ -2742,8 +2844,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ####################################################################
     # display_over_budget_items
     ####################################################################
-    @staticmethod
     def display_over_budget_items(
+        self,
         expected_row_sums: pd.DataFrame | pd.Series | float,
         actual_row_sums: pd.DataFrame | pd.Series | float,
         df_impact: pd.DataFrame | pd.Series | float,
@@ -2768,9 +2870,13 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             print("=" * 70)
             return
 
+        if not (len(slow_test_ids) == 1 and slow_test_ids[0] == 0):
+            self.over_budget_alert = True
+        s_char = "s" if len(slow_test_ids) > 1 else ""
         print(
-            f" 🔥 ALERT: {len(slow_test_ids)} test(s) exceeded the "
-            "10% budget threshold.\n"
+            f" 🔥 ALERT: {len(slow_test_ids)} request{s_char} of "
+            f"{self.total_num_requests} exceeded the {OVER_TIME_BUDGET_RATIO * 100}% "
+            f"budget threshold.\n"
         )
 
         for test_id in slow_test_ids:
@@ -2826,7 +2932,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         print(" 🔥 ALERT: summary for test exceeded the 10% budget threshold.\n")
 
-        print(f"👉 Test blew past budget by +{percent_over_budget * 100:.1f}%")
+        print(f"👉 Test blew past budget by +{percent_over_budget * 100:.4f}%")
         print(
             f"   [Total Expected: {expected_row_sums:.4f}s | "
             f"Total Actual: {actual_row_sums:.4f}s]"
@@ -3446,53 +3552,53 @@ class TestThrottleDocstrings:
     ####################################################################
     # test_throttle_example_t2
     ####################################################################
-    @staticmethod
-    def test_throttle_example_t2(capsys: pytest.CaptureFixture[str]) -> None:
-        """Method test_throttle_example_t1.
-
-        Args:
-            capsys: pytest fixture to capture print output
-
-        """
-        import matplotlib.pyplot as plt
-
-        hdr_str = "Chart Pauser and async sleep"
-        logger.debug(hdr_str)
-        flowers(hdr_str)
-        pauser = Pauser()
-        sleep_times = []
-        elapsed_times = []
-
-        # 1. Create the x-axis values from 1 to 1000
-        x = list(range(1, 1001))
-        for idx in x:
-            loop_start = perf_counter_ns()
-            sleep_time = idx / 10000
-
-            sleep_times.append(sleep_time)
-            start_time = perf_counter_ns()
-            # pauser.pause(sleep_time)
-            asyncio.run(asyncio.sleep(sleep_time))
-            stop_time = perf_counter_ns()
-            elapsed_time = (stop_time - start_time) * NS_2_SECS
-            elapsed_times.append(elapsed_time)
-            loop_end = perf_counter_ns()
-            loop_elapsed_time = (loop_end - loop_start) * NS_2_SECS
-            if idx % 10 == 0:
-                logger.debug(
-                    f"{idx=}, {sleep_time=}, {elapsed_time=:0.2f}, {loop_elapsed_time=:0.2f}"
-                )
-
-        # Plot both lines on the same graph
-        plt.plot(x, sleep_times, label="Sleep Times", color="blue")
-        plt.plot(x, elapsed_times, label="Elapsed Times", color="orange")
-
-        # 4. Add labels, title, and legend
-        plt.xlabel("Test Points")
-        plt.ylabel("Results")
-        plt.title("Comparison of Two Result Sets")
-        plt.legend()
-        plt.grid(True)
-
-        # 5. Display the graph
-        plt.show()
+    # @staticmethod
+    # def test_throttle_example_t2(capsys: pytest.CaptureFixture[str]) -> None:
+    #     """Method test_throttle_example_t1.
+    #
+    #     Args:
+    #         capsys: pytest fixture to capture print output
+    #
+    #     """
+    #     import matplotlib.pyplot as plt
+    #
+    #     hdr_str = "Chart Pauser and async sleep"
+    #     logger.debug(hdr_str)
+    #     flowers(hdr_str)
+    #     pauser = Pauser()
+    #     sleep_times = []
+    #     elapsed_times = []
+    #
+    #     # 1. Create the x-axis values from 1 to 1000
+    #     x = list(range(1, 1001))
+    #     for idx in x:
+    #         loop_start = perf_counter_ns()
+    #         sleep_time = idx / 10000
+    #
+    #         sleep_times.append(sleep_time)
+    #         start_time = perf_counter_ns()
+    #         # pauser.pause(sleep_time)
+    #         asyncio.run(asyncio.sleep(sleep_time))
+    #         stop_time = perf_counter_ns()
+    #         elapsed_time = (stop_time - start_time) * NS_2_SECS
+    #         elapsed_times.append(elapsed_time)
+    #         loop_end = perf_counter_ns()
+    #         loop_elapsed_time = (loop_end - loop_start) * NS_2_SECS
+    #         if idx % 10 == 0:
+    #             logger.debug(
+    #                 f"{idx=}, {sleep_time=}, {elapsed_time=:0.2f}, {loop_elapsed_time=:0.2f}"
+    #             )
+    #
+    #     # Plot both lines on the same graph
+    #     plt.plot(x, sleep_times, label="Sleep Times", color="blue")
+    #     plt.plot(x, elapsed_times, label="Elapsed Times", color="orange")
+    #
+    #     # 4. Add labels, title, and legend
+    #     plt.xlabel("Test Points")
+    #     plt.ylabel("Results")
+    #     plt.title("Comparison of Two Result Sets")
+    #     plt.legend()
+    #     plt.grid(True)
+    #
+    #     # 5. Display the graph
+    #     plt.show()
