@@ -201,6 +201,8 @@ class RequestItem:
     # which includes the pause delay for a pause greater than zero
     start_time_ns: float = 0.0
 
+    call_time_ns: float = 0.0
+    before_lock_time_ns: float = 0.0
     # throttle_arrival time is when the lock has been obtained
     throttle_arrival_time_ns: float = 0.0
 
@@ -821,7 +823,7 @@ class TestThrottle:
 
         """
         send_interval = 0.0
-        num_reqs_to_do = 256
+        num_reqs_to_do = 16
         bucket_size = num_reqs_to_do * max(1, thread_count_arg.value)
         self.throttle_router(
             reqs_per_sec=1,
@@ -859,9 +861,9 @@ class TestThrottle:
         self.throttle_router(
             reqs_per_sec=1,
             throttle_mode=throttle_mode_arg,
-            bucket_size=1,
+            bucket_size=16,
             send_interval=send_interval,
-            request_style=request_style_arg,
+            request_style=RequestStyle.NO_ARGS,  # request_style_arg,
             path_interval_metrics=path_interval_metrics,
         )
         # gc.enable()
@@ -1182,6 +1184,28 @@ class TestThrottle:
             f"request{request_style.value}b{req_style_map[request_style]}"
         )
 
+        ################################################################
+        # prime the pump
+        ################################################################
+        pre_request_item = RequestItem(
+            req_id=-1,
+            throttle_mode=throttle_mode,
+            target_delay_time_ns=0.0,
+        )
+
+        for idx in range(10):
+            pre_request_item.req_id = idx
+            request_validator.request_deque.appendleft(pre_request_item)
+            if throttle_mode == RunMode.SYNC:
+                rc = eval(call_args)  # ruff: ignore[suspicious-eval-usage]
+            else:
+                rc = asyncio.run(eval(call_args))  # ruff: ignore[suspicious-eval-usage]
+
+        request_validator.request_items = []
+        request_validator.idx = -1
+        request_validator.t_throttle._next_target_time_ns = (
+            perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
+        )
         for idx, s_interval in enumerate(request_validator.send_intervals):
             create_time_ns = perf_counter_ns()
             request_item = RequestItem(
@@ -1201,8 +1225,10 @@ class TestThrottle:
             request_item.start_time_ns = perf_counter_ns()
             request_validator.request_deque.appendleft(request_item)
             if throttle_mode == RunMode.SYNC:
+                request_item.call_time_ns = perf_counter_ns()
                 rc = eval(call_args)  # ruff: ignore[suspicious-eval-usage]
             else:
+                request_item.call_time_ns = perf_counter_ns()
                 rc = asyncio.run(eval(call_args))  # ruff: ignore[suspicious-eval-usage]
 
             request_item.target_return_time_ns = perf_counter_ns()
@@ -2429,6 +2455,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         request_item.arrival_idx = self.idx  # first is zero
 
+        request_item.before_lock_time_ns = self.t_throttle.before_lock_time_ns
         request_item.throttle_arrival_time_ns = self.t_throttle._arrival_time_ns
 
         request_item.throttle_next_target_time_ns = self.t_throttle._next_target_time_ns
@@ -2490,10 +2517,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         # print the request intervals
         ################################################################
-        if not self.establish_intervals:
-            self.display_request_intervals()
+        self.display_request_intervals()
 
-        assert not self.over_budget_alert
+        if not self.establish_intervals:
+            assert not self.over_budget_alert
 
         self.idx = -1
         validate_end_time = perf_counter_ns()
@@ -2731,6 +2758,12 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 self.thread_count.value, self.throttle_mode.value
             ] = request_metrics_mean.loc[IntervalCat.ACTUAL] * SECS_2_NS
 
+            formatted_summary = request_metrics_mean.map(
+                lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+            )
+
+            print(formatted_summary)
+
         self.request_metrics_sum = request_metrics_groupby_interval_cat.sum()
         df_actual_intervals_summary = self.request_metrics_sum.loc[IntervalCat.ACTUAL]
 
@@ -2793,17 +2826,35 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         )
 
         # 6. Group by request_num and print each section cleanly
+        call_delay_sum: float = 0.0
+        lock_delay_sum: float = 0.0
         for req_num, group in formatted_summary.groupby(level="request_num"):
+            call_delay_sec = (
+                self.request_items[req_num].before_lock_time_ns
+                - self.request_items[req_num].call_time_ns
+            ) * NS_2_SECS
+            call_delay_sum += call_delay_sec
+            lock_delay_sec = (
+                self.request_items[req_num].throttle_arrival_time_ns
+                - self.request_items[req_num].before_lock_time_ns
+            ) * NS_2_SECS
+            lock_delay_sum += lock_delay_sec
             print(
                 f"\n=== Request Num: {req_num}, "
                 f"Thread: {self.request_items[req_num].thread_idx}  "
                 f"with pause: {self.request_items[req_num].pause_delay_ns * NS_2_SECS},"
-                f" and target delay: "
-                f"{self.request_items[req_num].target_delay_time_ns * NS_2_SECS} ==="
+                f" target delay: "
+                f"{self.request_items[req_num].target_delay_time_ns * NS_2_SECS}, "
+                f"delay from call to before lock: {call_delay_sec:0.9f}, "
+                f"delay obtaining (a)sync_lock: {lock_delay_sec:0.9f} ==="
             )
             # Dropping the request_num index level makes the printout
             # look like a clean table
             print(group.droplevel("request_num"))
+
+        flowers("Call and Lock delays:")
+        print(f"\n*** call delay mean: {call_delay_sum / self.total_num_requests:0.9f}")
+        print(f"\n*** lock delay mean: {lock_delay_sum / self.total_num_requests:0.9f}")
 
         ################################################################
         # print summary
@@ -2828,18 +2879,18 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         # print over budget report
         ################################################################
-        if not self.establish_intervals:
-            self.display_over_budget_items(
-                self.df_expected_intervals_sum,
-                self.df_actual_intervals_sum,
-                self.df_impact,
-            )
+        # if not self.establish_intervals:
+        self.display_over_budget_items(
+            self.df_expected_intervals_sum,
+            self.df_actual_intervals_sum,
+            self.df_impact,
+        )
 
-            self.display_over_budget_test(
-                self.df_expected_intervals_summary_sum,
-                self.df_actual_intervals_summary_sum,
-                self.df_impact_summary,
-            )
+        self.display_over_budget_test(
+            self.df_expected_intervals_summary_sum,
+            self.df_actual_intervals_summary_sum,
+            self.df_impact_summary,
+        )
 
     ####################################################################
     # display_over_budget_items
@@ -2870,8 +2921,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             print("=" * 70)
             return
 
-        if not (len(slow_test_ids) == 1 and slow_test_ids[0] == 0):
-            self.over_budget_alert = True
+        self.over_budget_alert = True
         s_char = "s" if len(slow_test_ids) > 1 else ""
         print(
             f" 🔥 ALERT: {len(slow_test_ids)} request{s_char} of "

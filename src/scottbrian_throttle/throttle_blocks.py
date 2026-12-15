@@ -138,6 +138,7 @@ class Throttle:
         "_target_interval_ns",
         "_wait_time_ns",
         "async_lock",
+        "before_lock_time_ns",
         "bucket_size",
         "convert_to_async",
         "lb_adjustment_ns",
@@ -239,6 +240,8 @@ class Throttle:
 
         # adjust _next_target_time_ns for normal or lb algo
         self._next_target_time_ns = time.perf_counter_ns() - self.lb_adjustment_ns
+
+        self.before_lock_time_ns: float = 0.0
 
     ####################################################################
     # repr
@@ -374,6 +377,7 @@ class Throttle:
         ############################################################
         # SYNC mode
         ############################################################
+        self.before_lock_time_ns = time.perf_counter_ns()
         with self.sync_lock:
             self._arrival_time_ns = time.perf_counter_ns()
             self._wait_time_ns = max(
@@ -457,6 +461,7 @@ class Throttle:
         ############################################################
         # ASYNC mode
         ############################################################
+        self.before_lock_time_ns = time.perf_counter_ns()
         async with self.async_lock:
             self._arrival_time_ns = time.perf_counter_ns()
             self._wait_time_ns = max(
