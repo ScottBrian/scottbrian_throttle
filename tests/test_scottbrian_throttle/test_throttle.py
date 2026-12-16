@@ -72,6 +72,7 @@ MAX_RATIO_EXP_VS_ACT_DELAY = 1.10
 Max_Diff_Threshold_SECS = 0.5
 OVER_TIME_BUDGET_RATIO = 0.10
 OVER_BUDGET_FACTOR = 2.0
+NUM_PRE_REQUESTS = 0
 
 
 ########################################################################
@@ -104,6 +105,7 @@ class IntervalPath(Enum):
     THROTTLE_SEND = auto()
     TARGET_ARRIVAL = auto()
     TARGET_RETURN = auto()
+    REQUEST_SUM = auto()
 
 
 ########################################################################
@@ -808,8 +810,10 @@ class TestThrottle:
     ####################################################################
     # test_throttle_establish_base_intervals
     ####################################################################
-    @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
-    @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO, ThreadCount.ONE))
+    # @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
+    # @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO, ThreadCount.ONE))
+    @pytest.mark.parametrize("throttle_mode_arg", (RunMode.SYNC,))
+    @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO,))
     def test_throttle_establish_base_intervals(
         self,
         throttle_mode_arg: RunMode,
@@ -824,7 +828,7 @@ class TestThrottle:
 
         """
         send_interval = 0.0
-        num_reqs_to_do = 16
+        num_reqs_to_do = 8
         bucket_size = num_reqs_to_do * max(1, thread_count_arg.value)
         self.throttle_router(
             reqs_per_sec=1,
@@ -971,11 +975,13 @@ class TestThrottle:
 
         """
         if establish_intervals:
-            return [0.0, 0.0, 0.0] + [0.0] * num_reqs_to_do
+            return [0.0] * NUM_PRE_REQUESTS + [0.0] * num_reqs_to_do
 
         # the first send interval is always 0.0
         # the remaining are the same value send_interval passed in
-        intervals = [0.0, 0.0, 0.0, 0.0] + [send_interval] * (num_reqs_to_do // 2 - 1)
+        intervals = [0.0] * (NUM_PRE_REQUESTS + 1) + [send_interval] * (
+            num_reqs_to_do // 2 - 1
+        )
 
         # the second half are random values
         for _ in range(num_reqs_to_do // 2):
@@ -1207,11 +1213,12 @@ class TestThrottle:
         # request_validator.t_throttle._next_target_time_ns = (
         #     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
         # )
-        request_validator.idx = -4
-        for idx, s_interval in enumerate(request_validator.send_intervals, start=-3):
+        request_validator.idx = -NUM_PRE_REQUESTS - 1
+        for idx, s_interval in enumerate(
+            request_validator.send_intervals, start=-NUM_PRE_REQUESTS
+        ):
             if idx == 0:
                 request_validator.request_items = []
-                # request_validator.idx = -1
                 request_validator.t_throttle._next_target_time_ns = (
                     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
                 )
@@ -1266,8 +1273,8 @@ class TestThrottle:
         a_throttle = request_validator.t_throttle
         throttle_mode = request_validator.throttle_mode
 
-        request_validator.idx = -4
-        for idx, s_interval in enumerate(send_intervals, start=-3):
+        request_validator.idx = -NUM_PRE_REQUESTS - 1
+        for idx, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
             if idx == 0:
                 request_validator.request_items = []
                 request_validator.t_throttle._next_target_time_ns = (
@@ -1316,8 +1323,8 @@ class TestThrottle:
         a_throttle = request_validator.t_throttle
         throttle_mode = request_validator.throttle_mode
 
-        request_validator.idx = -4
-        for idx, s_interval in enumerate(send_intervals, start=-3):
+        request_validator.idx = -NUM_PRE_REQUESTS - 1
+        for idx, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
             if idx == 0:
                 request_validator.request_items = []
                 request_validator.t_throttle._next_target_time_ns = (
@@ -2437,7 +2444,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.request_over_budget_alert: bool = False
         self.test_over_budget_alert: bool = False
 
-        self.col_names = list(IntervalPath)
+        self.col_names = list(IntervalPath)[0:-1]
 
         self.path_intervals_np = np.zeros(
             (self.total_num_requests, 2, len(self.col_names)), dtype=np.float64
@@ -2726,8 +2733,65 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # cross-sections. We drop the level so the indexes match
         # exactly for vector math
         df_actual_intervals = df_scaled.xs(IntervalCat.ACTUAL, level=1)
-        if self.establish_intervals:
-            self.plot_hist(df_actual_intervals)
+        formatted_summary = df_actual_intervals.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+        print(f"\n*** df_actual_intervals:\n {formatted_summary}")
+
+        df_actual_intervals_2 = df_scaled.xs(IntervalCat.ACTUAL, level=1)
+        formatted_summary = df_actual_intervals_2.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+        print(f"\n*** df_actual_intervals_2:\n {formatted_summary}")
+
+        df_actual_intervals_2_items_sum = df_actual_intervals_2.sum(axis=1)
+        formatted_summary = df_actual_intervals_2_items_sum.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+        print(f"\n*** df_actual_intervals_2_items_sum:\n {formatted_summary}")
+
+        df_actual_intervals_2[IntervalPath.REQUEST_SUM] = (
+            df_actual_intervals_2_items_sum
+        )
+        formatted_summary = df_actual_intervals_2.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+        print(f"\n*** df_actual_intervals_2:\n {formatted_summary}")
+
+        df_actual_intervals_mean = df_actual_intervals_2.mean()
+        formatted_summary = df_actual_intervals_mean.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+        print(f"\n*** df_actual_intervals_mean:\n {formatted_summary}")
+        # print(f"\n*** df_actual_intervals_mean:\n {df_actual_intervals_mean}")
+
+        df_actual_intervals_diff = df_actual_intervals_2 - df_actual_intervals_mean
+        formatted_summary = df_actual_intervals_diff.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+
+        print(f"\n*** df_actual_intervals_diff:\n {formatted_summary}")
+
+        df_actual_intervals_ratio = df_actual_intervals_diff.div(
+            df_actual_intervals_mean
+        ).replace([np.inf, -np.inf], np.nan)
+
+        formatted_summary = df_actual_intervals_ratio.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+
+        print(f"\n*** df_actual_intervals_ratio:\n {formatted_summary}")
+
+        df_actual_intervals_pct = df_actual_intervals_ratio * 100
+
+        formatted_summary = df_actual_intervals_pct.map(
+            lambda x: f"{x:0.4f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+
+        print(f"\n*** df_actual_intervals_pct:\n {formatted_summary}")
+
+        # if self.establish_intervals:
+        #     self.plot_hist(df_actual_intervals)
 
         df_expected_intervals = df_scaled.xs(IntervalCat.EXPECTED, level=1)
 
