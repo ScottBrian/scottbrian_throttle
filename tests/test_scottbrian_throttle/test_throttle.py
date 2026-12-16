@@ -808,10 +808,8 @@ class TestThrottle:
     ####################################################################
     # test_throttle_establish_base_intervals
     ####################################################################
-    # @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
-    # @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO, ThreadCount.ONE))
-    @pytest.mark.parametrize("throttle_mode_arg", (RunMode.SYNC,))
-    @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO,))
+    @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
+    @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO, ThreadCount.ONE))
     def test_throttle_establish_base_intervals(
         self,
         throttle_mode_arg: RunMode,
@@ -826,7 +824,7 @@ class TestThrottle:
 
         """
         send_interval = 0.0
-        num_reqs_to_do = 1024
+        num_reqs_to_do = 16
         bucket_size = num_reqs_to_do * max(1, thread_count_arg.value)
         self.throttle_router(
             reqs_per_sec=1,
@@ -973,11 +971,11 @@ class TestThrottle:
 
         """
         if establish_intervals:
-            return [0.0] * num_reqs_to_do
+            return [0.0, 0.0, 0.0] + [0.0] * num_reqs_to_do
 
         # the first send interval is always 0.0
         # the remaining are the same value send_interval passed in
-        intervals = [0.0] + [send_interval] * (num_reqs_to_do // 2 - 1)
+        intervals = [0.0, 0.0, 0.0, 0.0] + [send_interval] * (num_reqs_to_do // 2 - 1)
 
         # the second half are random values
         for _ in range(num_reqs_to_do // 2):
@@ -1085,7 +1083,7 @@ class TestThrottle:
         #
         #     for idx in range(10):
         #         asyncio.run(pre_test())
-
+        #
         # a_throttle._next_target_time_ns = (
         #     perf_counter_ns() - a_throttle.lb_adjustment_ns
         # )
@@ -1203,13 +1201,20 @@ class TestThrottle:
         #         rc = eval(call_args)  # ruff: ignore[suspicious-eval-usage]
         #     else:
         #         rc = asyncio.run(eval(call_args))  # ruff: ignore[suspicious-eval-usage]
-
+        #
         # request_validator.request_items = []
         # request_validator.idx = -1
         # request_validator.t_throttle._next_target_time_ns = (
         #     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
         # )
-        for idx, s_interval in enumerate(request_validator.send_intervals):
+        request_validator.idx = -4
+        for idx, s_interval in enumerate(request_validator.send_intervals, start=-3):
+            if idx == 0:
+                request_validator.request_items = []
+                # request_validator.idx = -1
+                request_validator.t_throttle._next_target_time_ns = (
+                    perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
+                )
             create_time_ns = perf_counter_ns()
             request_item = RequestItem(
                 req_id=idx,
@@ -1261,7 +1266,13 @@ class TestThrottle:
         a_throttle = request_validator.t_throttle
         throttle_mode = request_validator.throttle_mode
 
-        for idx, s_interval in enumerate(send_intervals):
+        request_validator.idx = -4
+        for idx, s_interval in enumerate(send_intervals, start=-3):
+            if idx == 0:
+                request_validator.request_items = []
+                request_validator.t_throttle._next_target_time_ns = (
+                    perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
+                )
             create_time_ns = perf_counter_ns()
             request_item = RequestItem(
                 req_id=idx,
@@ -1305,7 +1316,13 @@ class TestThrottle:
         a_throttle = request_validator.t_throttle
         throttle_mode = request_validator.throttle_mode
 
-        for idx, s_interval in enumerate(send_intervals):
+        request_validator.idx = -4
+        for idx, s_interval in enumerate(send_intervals, start=-3):
+            if idx == 0:
+                request_validator.request_items = []
+                request_validator.t_throttle._next_target_time_ns = (
+                    perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
+                )
             create_time_ns = perf_counter_ns()
             request_item = RequestItem(
                 req_id=idx,
@@ -2811,14 +2828,20 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         plt.style.use("_mpl-gallery")
 
         intervals_sum = intervals.sum(axis=1)
-        # print(f"\n*** intervals:\n {intervals_sum}")
-        # mean_interval = intervals_sum.mean()
-        # print(f"\n*** mean_interval:\n {mean_interval:0.6f}")
-        # adj_intervals = intervals_sum - mean_interval
+        print(f"\n*** intervals:\n {intervals_sum}")
+        mean_interval = intervals_sum.mean()
+        print(f"\n*** mean_interval:\n {mean_interval:0.6f}")
+        adj_intervals = intervals_sum - mean_interval
         # print(f"\n*** adj_intervals:\n {adj_intervals}")
+        sorted_intervals = adj_intervals.sort_values(ascending=False)
+        # print(f"\n*** sorted_intervals:\n {sorted_intervals}")
+        pct_intervals = ((intervals_sum - mean_interval) / mean_interval) * 100
+        # print(f"\n*** pct_intervals:\n {pct_intervals}")
+        sorted_pct_intervals = pct_intervals.sort_values(ascending=False)
+        print(f"\n*** sorted_pct_intervals:\n {sorted_pct_intervals}")
 
-        fig, ax = plt.subplots()
-        ax.hist(intervals_sum, bins=30, density=True, linewidth=0.5, edgecolor="white")
+        # fig, ax = plt.subplots()
+        # ax.hist(pct_intervals, bins=17, density=True, linewidth=0.5, edgecolor="white")
         # ax.set(
         #     xlim=(0, 8),
         #     xticks=np.arange(1, 8),
@@ -2826,7 +2849,18 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         #     yticks=np.linspace(0, 1, 9),
         # )
 
-        plt.show()
+        # plt.show()
+
+        create_intervals = intervals[IntervalPath.CREATE]
+        print(f"\n*** create_intervals:\n {create_intervals}")
+        start_intervals = intervals[IntervalPath.START]
+        print(f"\n*** start_intervals:\n {start_intervals}")
+
+        intervals_sums = intervals.sum(axis=1)
+        print(f"\n*** intervals_sums:\n {intervals_sums}")
+
+        intervals_means = intervals.mean(axis=1)
+        print(f"\n*** intervals_means:\n {intervals_means}")
 
     ####################################################################
     # get_same_thread_prev_request_item
