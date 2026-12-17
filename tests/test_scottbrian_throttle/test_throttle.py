@@ -824,6 +824,7 @@ class TestThrottle:
 
         Args:
             throttle_mode_arg: sync or async
+            thread_count_arg: number of threads
             path_interval_metrics: zero delay intervals and metrics
 
         """
@@ -2733,65 +2734,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # cross-sections. We drop the level so the indexes match
         # exactly for vector math
         df_actual_intervals = df_scaled.xs(IntervalCat.ACTUAL, level=1)
-        formatted_summary = df_actual_intervals.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-        print(f"\n*** df_actual_intervals:\n {formatted_summary}")
 
-        df_actual_intervals_2 = df_scaled.xs(IntervalCat.ACTUAL, level=1)
-        formatted_summary = df_actual_intervals_2.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-        print(f"\n*** df_actual_intervals_2:\n {formatted_summary}")
-
-        df_actual_intervals_2_items_sum = df_actual_intervals_2.sum(axis=1)
-        formatted_summary = df_actual_intervals_2_items_sum.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-        print(f"\n*** df_actual_intervals_2_items_sum:\n {formatted_summary}")
-
-        df_actual_intervals_2[IntervalPath.REQUEST_SUM] = (
-            df_actual_intervals_2_items_sum
-        )
-        formatted_summary = df_actual_intervals_2.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-        print(f"\n*** df_actual_intervals_2:\n {formatted_summary}")
-
-        df_actual_intervals_mean = df_actual_intervals_2.mean()
-        formatted_summary = df_actual_intervals_mean.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-        print(f"\n*** df_actual_intervals_mean:\n {formatted_summary}")
-        # print(f"\n*** df_actual_intervals_mean:\n {df_actual_intervals_mean}")
-
-        df_actual_intervals_diff = df_actual_intervals_2 - df_actual_intervals_mean
-        formatted_summary = df_actual_intervals_diff.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-
-        print(f"\n*** df_actual_intervals_diff:\n {formatted_summary}")
-
-        df_actual_intervals_ratio = df_actual_intervals_diff.div(
-            df_actual_intervals_mean
-        ).replace([np.inf, -np.inf], np.nan)
-
-        formatted_summary = df_actual_intervals_ratio.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-
-        print(f"\n*** df_actual_intervals_ratio:\n {formatted_summary}")
-
-        df_actual_intervals_pct = df_actual_intervals_ratio * 100
-
-        formatted_summary = df_actual_intervals_pct.map(
-            lambda x: f"{x:0.4f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-
-        print(f"\n*** df_actual_intervals_pct:\n {formatted_summary}")
-
-        # if self.establish_intervals:
-        #     self.plot_hist(df_actual_intervals)
+        if self.establish_intervals:
+            df_actual_intervals_2 = df_scaled.xs(IntervalCat.ACTUAL, level=1)
+            self.plot_hist(df_actual_intervals_2)
 
         df_expected_intervals = df_scaled.xs(IntervalCat.EXPECTED, level=1)
 
@@ -2891,21 +2837,82 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         """
         plt.style.use("_mpl-gallery")
 
-        intervals_sum = intervals.sum(axis=1)
-        print(f"\n*** intervals:\n {intervals_sum}")
-        mean_interval = intervals_sum.mean()
-        print(f"\n*** mean_interval:\n {mean_interval:0.6f}")
-        adj_intervals = intervals_sum - mean_interval
-        # print(f"\n*** adj_intervals:\n {adj_intervals}")
-        sorted_intervals = adj_intervals.sort_values(ascending=False)
-        # print(f"\n*** sorted_intervals:\n {sorted_intervals}")
-        pct_intervals = ((intervals_sum - mean_interval) / mean_interval) * 100
-        # print(f"\n*** pct_intervals:\n {pct_intervals}")
-        sorted_pct_intervals = pct_intervals.sort_values(ascending=False)
-        print(f"\n*** sorted_pct_intervals:\n {sorted_pct_intervals}")
+        # intervals_sum = intervals.sum(axis=1)
+        # print(f"\n*** intervals:\n {intervals_sum}")
+        # mean_interval = intervals_sum.mean()
+        # print(f"\n*** mean_interval:\n {mean_interval:0.6f}")
+        # adj_intervals = intervals_sum - mean_interval
+        # # print(f"\n*** adj_intervals:\n {adj_intervals}")
+        # sorted_intervals = adj_intervals.sort_values(ascending=False)
+        # # print(f"\n*** sorted_intervals:\n {sorted_intervals}")
+        # pct_intervals = ((intervals_sum - mean_interval) / mean_interval) * 100
+        # # print(f"\n*** pct_intervals:\n {pct_intervals}")
+        # sorted_pct_intervals = pct_intervals.sort_values(ascending=False)
+        # print(f"\n*** sorted_pct_intervals:\n {sorted_pct_intervals}")
 
-        # fig, ax = plt.subplots()
-        # ax.hist(pct_intervals, bins=17, density=True, linewidth=0.5, edgecolor="white")
+        # create_intervals = intervals[IntervalPath.CREATE]
+        # print(f"\n*** create_intervals:\n {create_intervals}")
+        # start_intervals = intervals[IntervalPath.START]
+        # print(f"\n*** start_intervals:\n {start_intervals}")
+        #
+        # intervals_sums = intervals.sum(axis=1)
+        # print(f"\n*** intervals_sums:\n {intervals_sums}")
+        #
+        # intervals_means = intervals.mean(axis=1)
+        # print(f"\n*** intervals_means:\n {intervals_means}")
+
+        ################################################################
+        intervals_2_items_sum = intervals.sum(axis=1)
+
+        # formatted_summary = intervals_2_items_sum.map(
+        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        # )
+        # print(f"\n*** intervals_2_items_sum:\n {formatted_summary}")
+
+        intervals[IntervalPath.REQUEST_SUM] = intervals_2_items_sum
+        # formatted_summary = intervals_2.map(
+        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        # )
+        # print(f"\n*** intervals_2:\n {formatted_summary}")
+
+        intervals_mean = intervals.mean()
+        # formatted_summary = intervals_mean.map(
+        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        # )
+        # print(f"\n*** intervals_mean:\n {formatted_summary}")
+        # print(f"\n*** intervals_mean:\n {intervals_mean}")
+
+        intervals_diff = intervals - intervals_mean
+        # formatted_summary = intervals_diff.map(
+        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        # )
+        #
+        # print(f"\n*** intervals_diff:\n {formatted_summary}")
+
+        intervals_ratio = intervals_diff.div(intervals_mean).replace(
+            [np.inf, -np.inf], np.nan
+        )
+
+        df_impact = intervals_diff.div(intervals_2_items_sum, axis=0).replace(
+            [np.inf, -np.inf], np.nan
+        )
+
+        formatted_summary = df_impact.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+
+        print(f"\n*** df_impact:\n {formatted_summary}")
+
+        intervals_pct = intervals_ratio * 100
+
+        formatted_summary = intervals_pct.map(
+            lambda x: f"{x:0.4f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+
+        print(f"\n*** intervals_pct:\n {formatted_summary}")
+
+        fig, ax = plt.subplots()
+        ax.boxplot(intervals_pct)
         # ax.set(
         #     xlim=(0, 8),
         #     xticks=np.arange(1, 8),
@@ -2913,18 +2920,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         #     yticks=np.linspace(0, 1, 9),
         # )
 
-        # plt.show()
-
-        create_intervals = intervals[IntervalPath.CREATE]
-        print(f"\n*** create_intervals:\n {create_intervals}")
-        start_intervals = intervals[IntervalPath.START]
-        print(f"\n*** start_intervals:\n {start_intervals}")
-
-        intervals_sums = intervals.sum(axis=1)
-        print(f"\n*** intervals_sums:\n {intervals_sums}")
-
-        intervals_means = intervals.mean(axis=1)
-        print(f"\n*** intervals_means:\n {intervals_means}")
+        plt.show()
 
     ####################################################################
     # get_same_thread_prev_request_item
