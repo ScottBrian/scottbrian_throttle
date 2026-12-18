@@ -111,7 +111,7 @@ class PathIntervalMetrics:
 
     def __init__(self) -> None:
         """Initialize the BaseLineIntervals."""
-        self.expected_path_overhead = np.zeros((9, 3, 6), dtype=np.float64)
+        self.expected_path_overhead = np.zeros((9, 3, 8), dtype=np.float64)
 
         self.test_num: int = 0
 

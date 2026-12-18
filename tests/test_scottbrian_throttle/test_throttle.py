@@ -101,9 +101,11 @@ class IntervalPath(Enum):
 
     CREATE = 0
     START = auto()
+    THROTTLE_BEFORE_LOCK = auto()
     THROTTLE_ARRIVAL = auto()
     THROTTLE_SEND = auto()
     TARGET_ARRIVAL = auto()
+    TARGET_START_FRAME = auto()
     TARGET_RETURN = auto()
     REQUEST_SUM = auto()
 
@@ -214,6 +216,8 @@ class RequestItem:
 
     # target arrival time is when target is entered from the throttle
     target_arrival_time_ns: float = 0.0
+
+    target_start_frame_time_ns: float = 0.0
 
     # request return time is when the target has finished and returns to
     # the caller. The time includes a target delay, if one.
@@ -2501,6 +2505,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             else:
                 return True
 
+        request_item.target_start_frame_time_ns = perf_counter_ns()
+
         caller_frame = inspect.currentframe().f_back.f_back  # type: ignore [union-attr]
         assert caller_frame is not None
         if request_item.throttle_mode in {RunMode.SYNC, RunMode.SYNC_CONVERT}:
@@ -2570,8 +2576,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         max_bucket_amount_ns = self.bucket_size * self.target_interval_ns
 
         for idx, request_item in enumerate(self.request_items):
-            expected_values: list[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-            actual_values: list[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+            expected_values: list[float] = [0.0] * (len(IntervalPath) - 1)
+            actual_values: list[float] = [0.0] * (len(IntervalPath) - 1)
             ############################################################
             # Create
             ############################################################
@@ -2602,6 +2608,12 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 request_item.start_time_ns - request_item.create_time_ns
             )
 
+            ############################################################
+            # Throttle Before Lock
+            ############################################################
+            actual_values[IntervalPath.THROTTLE_BEFORE_LOCK.value] = (
+                request_item.before_lock_time_ns - request_item.start_time_ns
+            )
             ############################################################
             # Throttle Arrival
             ############################################################
@@ -2665,6 +2677,14 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             )
 
             ############################################################
+            # Target Start Frame
+            ############################################################
+            actual_values[IntervalPath.TARGET_START_FRAME.value] = (
+                request_item.target_start_frame_time_ns
+                - request_item.target_arrival_time_ns
+            )
+
+            ############################################################
             # Target Return
             ############################################################
             expected_values[IntervalPath.TARGET_RETURN.value] = (
@@ -2722,7 +2742,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         )
 
         self.path_intervals = pd.DataFrame(
-            self.path_intervals_np.reshape(-1, 6),
+            self.path_intervals_np.reshape(-1, 8),
             index=path_intervals_index,
             columns=self.col_names,
         )
@@ -2837,57 +2857,31 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         """
         plt.style.use("_mpl-gallery")
 
-        # intervals_sum = intervals.sum(axis=1)
-        # print(f"\n*** intervals:\n {intervals_sum}")
-        # mean_interval = intervals_sum.mean()
-        # print(f"\n*** mean_interval:\n {mean_interval:0.6f}")
-        # adj_intervals = intervals_sum - mean_interval
-        # # print(f"\n*** adj_intervals:\n {adj_intervals}")
-        # sorted_intervals = adj_intervals.sort_values(ascending=False)
-        # # print(f"\n*** sorted_intervals:\n {sorted_intervals}")
-        # pct_intervals = ((intervals_sum - mean_interval) / mean_interval) * 100
-        # # print(f"\n*** pct_intervals:\n {pct_intervals}")
-        # sorted_pct_intervals = pct_intervals.sort_values(ascending=False)
-        # print(f"\n*** sorted_pct_intervals:\n {sorted_pct_intervals}")
-
-        # create_intervals = intervals[IntervalPath.CREATE]
-        # print(f"\n*** create_intervals:\n {create_intervals}")
-        # start_intervals = intervals[IntervalPath.START]
-        # print(f"\n*** start_intervals:\n {start_intervals}")
-        #
-        # intervals_sums = intervals.sum(axis=1)
-        # print(f"\n*** intervals_sums:\n {intervals_sums}")
-        #
-        # intervals_means = intervals.mean(axis=1)
-        # print(f"\n*** intervals_means:\n {intervals_means}")
-
-        ################################################################
         intervals_2_items_sum = intervals.sum(axis=1)
 
-        # formatted_summary = intervals_2_items_sum.map(
-        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        # )
-        # print(f"\n*** intervals_2_items_sum:\n {formatted_summary}")
+        formatted_summary = intervals_2_items_sum.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+        print(f"\n*** intervals_2_items_sum:\n {formatted_summary}")
 
         intervals[IntervalPath.REQUEST_SUM] = intervals_2_items_sum
-        # formatted_summary = intervals_2.map(
-        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        # )
-        # print(f"\n*** intervals_2:\n {formatted_summary}")
+        formatted_summary = intervals.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+        print(f"\n*** intervals:\n {formatted_summary}")
 
         intervals_mean = intervals.mean()
-        # formatted_summary = intervals_mean.map(
-        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        # )
-        # print(f"\n*** intervals_mean:\n {formatted_summary}")
-        # print(f"\n*** intervals_mean:\n {intervals_mean}")
+        formatted_summary = intervals_mean.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+        print(f"\n*** intervals_mean:\n {formatted_summary}")
 
         intervals_diff = intervals - intervals_mean
-        # formatted_summary = intervals_diff.map(
-        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        # )
-        #
-        # print(f"\n*** intervals_diff:\n {formatted_summary}")
+
+        formatted_summary = intervals_diff.map(
+            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        )
+        print(f"\n*** intervals_diff:\n {formatted_summary}")
 
         intervals_ratio = intervals_diff.div(intervals_mean).replace(
             [np.inf, -np.inf], np.nan
@@ -2911,6 +2905,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         print(f"\n*** intervals_pct:\n {formatted_summary}")
 
+        plt.figure(figsize=(10, 6), dpi=150)
         fig, ax = plt.subplots()
         ax.boxplot(intervals_pct)
         # ax.set(
