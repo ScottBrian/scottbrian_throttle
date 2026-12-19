@@ -25,6 +25,7 @@ dependencies = [
     "wrapt ~=2.5",
     "mypy>=2.3.1",
     "matplotlib>=3.11.2",
+    "seaborn>=0.13.2",
 ]
 
 

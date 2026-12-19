@@ -1336,6 +1336,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "scottbrian-locking" },
     { name = "scottbrian-utils" },
+    { name = "seaborn" },
     { name = "sentry-sdk" },
     { name = "wrapt" },
 ]
@@ -1365,6 +1366,7 @@ requires-dist = [
     { name = "pydantic", specifier = "~=2.13" },
     { name = "scottbrian-locking", specifier = "~=3.0" },
     { name = "scottbrian-utils", specifier = "~=7.1" },
+    { name = "seaborn", specifier = ">=0.13.2" },
     { name = "sentry-sdk", specifier = "~=2.69" },
     { name = "wrapt", specifier = "~=2.5" },
 ]
@@ -1400,6 +1402,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/e1/b2/cc63d7b810da371ad323642bd3dea610d03bd19650a7f421ba3fe3917bb5/scottbrian_utils-7.1.0.tar.gz", hash = "sha256:2154817f798a38d6ec0dec517226088fb8420c4050fc080091be99615acf1f79", size = 142106, upload-time = "2026-07-27T18:05:40.104Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/27/f2/07b25db383b9b446b45fb2553b3f207d45662234ef9c0402eaf3cf539077/scottbrian_utils-7.1.0-py3-none-any.whl", hash = "sha256:34c9611681ab9003f001d25533cdfb49ef0008f49f51af14f974488592e28c24", size = 49618, upload-time = "2026-07-27T18:05:38.474Z" },
+]
+
+[[package]]
+name = "seaborn"
+version = "0.13.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "pandas" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/86/59/a451d7420a77ab0b98f7affa3a1d78a313d2f7281a57afb1a34bae8ab412/seaborn-0.13.2.tar.gz", hash = "sha256:93e60a40988f4d65e9f4885df477e2fdaff6b73a9ded434c1ab356dd57eefff7", size = 1457696, upload-time = "2024-01-25T13:21:52.551Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/83/11/00d3c3dfc25ad54e731d91449895a79e4bf2384dc3ac01809010ba88f6d5/seaborn-0.13.2-py3-none-any.whl", hash = "sha256:636f8336facf092165e27924f223d3c62ca560b1f2bb5dff7ab7fad265361987", size = 294914, upload-time = "2024-01-25T13:21:49.598Z" },
 ]
 
 [[package]]

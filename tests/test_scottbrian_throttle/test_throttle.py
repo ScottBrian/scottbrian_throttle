@@ -36,6 +36,7 @@ import pandas as pd
 import pytest
 from pandas.io.sas.sas_constants import column_name_text_subheader_length
 from pydantic import ValidationError
+import seaborn as sns
 from scottbrian_utils.diag_msg import get_caller_info
 from scottbrian_utils.entry_trace import etrace
 from scottbrian_utils.flower_box import print_flower_box_msg as flowers
@@ -72,7 +73,7 @@ MAX_RATIO_EXP_VS_ACT_DELAY = 1.10
 Max_Diff_Threshold_SECS = 0.5
 OVER_TIME_BUDGET_RATIO = 0.10
 OVER_BUDGET_FACTOR = 2.0
-NUM_PRE_REQUESTS = 0
+NUM_PRE_REQUESTS = 4
 
 
 ########################################################################
@@ -814,10 +815,10 @@ class TestThrottle:
     ####################################################################
     # test_throttle_establish_base_intervals
     ####################################################################
-    # @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
-    # @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO, ThreadCount.ONE))
-    @pytest.mark.parametrize("throttle_mode_arg", (RunMode.SYNC,))
-    @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO,))
+    # @pytest.mark.parametrize("throttle_mode_arg", (RunMode.SYNC,))
+    # @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO,))
+    @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
+    @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO, ThreadCount.ONE))
     def test_throttle_establish_base_intervals(
         self,
         throttle_mode_arg: RunMode,
@@ -832,6 +833,7 @@ class TestThrottle:
             path_interval_metrics: zero delay intervals and metrics
 
         """
+        gc.disable()
         send_interval = 0.0
         num_reqs_to_do = 8
         bucket_size = num_reqs_to_do * max(1, thread_count_arg.value)
@@ -846,6 +848,7 @@ class TestThrottle:
             path_interval_metrics=path_interval_metrics,
             thread_count=thread_count_arg,
         )
+        gc.enable()
 
     ####################################################################
     # test_throttle_args_style
@@ -1071,34 +1074,6 @@ class TestThrottle:
             path_interval_metrics=path_interval_metrics,
         )
 
-        # ################################################################
-        # # prime the pump
-        # ################################################################
-        # def oil_wheels() -> None:
-        #     Pauser().pause(interval=0.01)
-        #
-        # async def async_oil_wheels() -> None:
-        #     await asyncio.sleep(0.01)
-        #
-        # if throttle_mode == RunMode.SYNC:
-        #     for idx in range(10):
-        #         a_throttle.sync_send_request(oil_wheels)
-        #
-        # else:
-        #
-        #     async def pre_test() -> None:
-        #         if throttle_mode == RunMode.SYNC_CONVERT:
-        #             await a_throttle.async_send_request(oil_wheels)
-        #         else:
-        #             await a_throttle.async_send_request(async_oil_wheels)
-        #
-        #     for idx in range(10):
-        #         asyncio.run(pre_test())
-        #
-        # a_throttle._next_target_time_ns = (
-        #     perf_counter_ns() - a_throttle.lb_adjustment_ns
-        # )
-
         if thread_count.value == 0:
             logger.debug("throttle_router making requests")
             self.make_reqs(request_validator, request_style, targ_delay_intervals)
@@ -1196,29 +1171,6 @@ class TestThrottle:
             f"request{request_style.value}b{req_style_map[request_style]}"
         )
 
-        ################################################################
-        # prime the pump
-        ################################################################
-        # pre_request_item = RequestItem(
-        #     req_id=-1,
-        #     throttle_mode=throttle_mode,
-        #     target_delay_time_ns=0.0,
-        # )
-        #
-        # for idx in range(10):
-        #     pre_request_item.req_id = idx
-        #     request_validator.request_deque.appendleft(pre_request_item)
-        #     if throttle_mode == RunMode.SYNC:
-        #         rc = eval(call_args)  # ruff: ignore[suspicious-eval-usage]
-        #     else:
-        #         rc = asyncio.run(eval(call_args))  # ruff: ignore[suspicious-eval-usage]
-        #
-        # request_validator.request_items = []
-        # request_validator.idx = -1
-        # request_validator.t_throttle._next_target_time_ns = (
-        #     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
-        # )
-        request_validator.idx = -NUM_PRE_REQUESTS - 1
         for idx, s_interval in enumerate(
             request_validator.send_intervals, start=-NUM_PRE_REQUESTS
         ):
@@ -1278,7 +1230,6 @@ class TestThrottle:
         a_throttle = request_validator.t_throttle
         throttle_mode = request_validator.throttle_mode
 
-        request_validator.idx = -NUM_PRE_REQUESTS - 1
         for idx, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
             if idx == 0:
                 request_validator.request_items = []
@@ -1328,7 +1279,6 @@ class TestThrottle:
         a_throttle = request_validator.t_throttle
         throttle_mode = request_validator.throttle_mode
 
-        request_validator.idx = -NUM_PRE_REQUESTS - 1
         for idx, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
             if idx == 0:
                 request_validator.request_items = []
@@ -1645,18 +1595,14 @@ class TestPieThrottle:
 
         call_args = f"target_func{req_style_map[request_style_arg][1]}"
 
-        if throttle_mode_arg == RunMode.SYNC:
-            with target_func.throttle.sync_lock:
-                time.sleep(3)
-        else:
-
-            async def pre_lock_wait() -> None:
-                async with target_func.throttle.async_lock:
-                    await asyncio.sleep(3)
-
-            asyncio.run(pre_lock_wait())
-
-        for request_id, s_interval in enumerate(send_intervals):
+        for request_id, s_interval in enumerate(
+            send_intervals, start=-NUM_PRE_REQUESTS
+        ):
+            if request_id == 0:
+                request_validator.request_items = []
+                request_validator.t_throttle._next_target_time_ns = (
+                    perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
+                )
             create_time_ns = perf_counter_ns()
             request_item = RequestItem(
                 req_id=request_id,
@@ -1706,7 +1652,7 @@ class TestPieThrottle:
             bucket_size_arg: bucket size for the throttle
             send_interval_mult_arg: interval between each send of a
                                       request
-            test_intervals_state: set of zero delay intervals
+            path_interval_metrics: set of zero delay intervals
 
         """
         ################################################################
@@ -1778,23 +1724,14 @@ class TestPieThrottle:
         )
 
         ################################################################
-        # Get lock and pause to prime the pump
-        ################################################################
-        if throttle_mode_arg == RunMode.SYNC:
-            with t_throttle.sync_lock:
-                time.sleep(3)
-        else:
-
-            async def pre_lock_wait() -> None:
-                async with t_throttle.async_lock:
-                    await asyncio.sleep(3)
-
-            asyncio.run(pre_lock_wait())
-
-        ################################################################
         # Invoke f0
         ################################################################
-        for req_id, s_interval in enumerate(send_intervals):
+        for req_id, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
+            if req_id == 0:
+                request_validator.request_items = []
+                request_validator.t_throttle._next_target_time_ns = (
+                    perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
+                )
             create_time_ns = perf_counter_ns()
             request_item = RequestItem(
                 req_id=req_id,
@@ -1851,7 +1788,7 @@ class TestPieThrottle:
             send_interval_mult_arg: interval between each send of a
                                       request
             thread_count_3_arg: number of instances to run
-            test_intervals_state: set of zero delay intervals
+            path_interval_metrics: set of zero delay intervals
 
         """
         ################################################################
@@ -2026,8 +1963,14 @@ class TestPieThrottle:
             ################################################################
             def invoke_requests(self) -> None:
                 for req_id, s_interval in enumerate(
-                    Class0.class0_validator.send_intervals,
+                    Class0.class0_validator.send_intervals, start=-NUM_PRE_REQUESTS
                 ):
+                    if req_id == 0:
+                        Class0.class0_validator.request_items = []
+                        Class0.class0_validator.t_throttle._next_target_time_ns = (
+                            perf_counter_ns()
+                            - Class0.class0_validator.t_throttle.lb_adjustment_ns
+                        )
                     create_time_ns = perf_counter_ns()
                     ml_request_item = RequestItem(
                         req_id=req_id,
@@ -2059,8 +2002,14 @@ class TestPieThrottle:
             ################################################################
             async def async_invoke_requests(self) -> None:
                 for req_id, s_interval in enumerate(
-                    Class0.class0_validator.send_intervals,
+                    Class0.class0_validator.send_intervals, start=-NUM_PRE_REQUESTS
                 ):
+                    if req_id == 0:
+                        Class0.class0_validator.request_items = []
+                        Class0.class0_validator.t_throttle._next_target_time_ns = (
+                            perf_counter_ns()
+                            - Class0.class0_validator.t_throttle.lb_adjustment_ns
+                        )
                     create_time_ns = perf_counter_ns()
                     ml_request_item = RequestItem(
                         req_id=req_id,
@@ -2433,7 +2382,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # list of request items from each thread
         self.request_items: list[RequestItem] = []
 
-        self.idx = -1
+        self.idx = -NUM_PRE_REQUESTS - 1
 
         # calculate parms
 
@@ -2472,8 +2421,6 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.df_actual_intervals_summary_sum: pd.Series
 
         self.df_impact_summary: pd.Series
-
-        self.idx = -1
 
     ################################################################
     # set_idx_and_times
@@ -2757,7 +2704,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         if self.establish_intervals:
             df_actual_intervals_2 = df_scaled.xs(IntervalCat.ACTUAL, level=1)
-            self.plot_hist(df_actual_intervals_2)
+            self.plot_box(df_actual_intervals_2)
 
         df_expected_intervals = df_scaled.xs(IntervalCat.EXPECTED, level=1)
 
@@ -2847,41 +2794,40 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ####################################################################
     # plot_hist
     ####################################################################
-    @staticmethod
-    def plot_hist(intervals: pd.DataFrame) -> None:
+    def plot_box(self, intervals: pd.DataFrame) -> None:
         """Plot a histogram of the intervals.
 
         Args:
             intervals: the intervals to plot
 
         """
-        plt.style.use("_mpl-gallery")
+        sns.set_theme(style="whitegrid")
 
         intervals_2_items_sum = intervals.sum(axis=1)
 
-        formatted_summary = intervals_2_items_sum.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-        print(f"\n*** intervals_2_items_sum:\n {formatted_summary}")
+        # formatted_summary = intervals_2_items_sum.map(
+        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        # )
+        # print(f"\n*** intervals_2_items_sum:\n {formatted_summary}")
 
         intervals[IntervalPath.REQUEST_SUM] = intervals_2_items_sum
-        formatted_summary = intervals.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-        print(f"\n*** intervals:\n {formatted_summary}")
+        # formatted_summary = intervals.map(
+        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        # )
+        # print(f"\n*** intervals:\n {formatted_summary}")
 
         intervals_mean = intervals.mean()
-        formatted_summary = intervals_mean.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-        print(f"\n*** intervals_mean:\n {formatted_summary}")
+        # formatted_summary = intervals_mean.map(
+        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        # )
+        # print(f"\n*** intervals_mean:\n {formatted_summary}")
 
         intervals_diff = intervals - intervals_mean
 
-        formatted_summary = intervals_diff.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-        print(f"\n*** intervals_diff:\n {formatted_summary}")
+        # formatted_summary = intervals_diff.map(
+        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
+        # )
+        # print(f"\n*** intervals_diff:\n {formatted_summary}")
 
         intervals_ratio = intervals_diff.div(intervals_mean).replace(
             [np.inf, -np.inf], np.nan
@@ -2905,15 +2851,12 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         print(f"\n*** intervals_pct:\n {formatted_summary}")
 
-        plt.figure(figsize=(10, 6), dpi=150)
-        fig, ax = plt.subplots()
-        ax.boxplot(intervals_pct)
-        # ax.set(
-        #     xlim=(0, 8),
-        #     xticks=np.arange(1, 8),
-        #     ylim=(0, 1),
-        #     yticks=np.linspace(0, 1, 9),
-        # )
+        # boxplot = intervals_pct.boxplot(column=self.col_names)
+        plt.xticks(rotation=0)
+        # plt.figure(figsize=(10, 6), dpi=150)
+        # fig, ax = plt.subplots()
+        plt.boxplot(intervals_pct)
+        plt.title("Path Intervals")
 
         plt.show()
 
@@ -3037,7 +2980,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ) / expected_row_sums.replace(0, 1)
 
         slow_test_ids = percent_over_budget[
-            percent_over_budget > OVER_TIME_BUDGET_RATIO
+            abs(percent_over_budget) > OVER_TIME_BUDGET_RATIO
         ].index
 
         flowers(" ⏱️  Performance Bottleneck Report")
@@ -3100,7 +3043,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         flowers(" ⏱️  Test Summary Performance Bottleneck Report")
 
-        if percent_over_budget <= OVER_TIME_BUDGET_RATIO:
+        if abs(percent_over_budget) <= OVER_TIME_BUDGET_RATIO:
             print(
                 f" ✅ SUCCESS: Total test over budget of "
                 f"{percent_over_budget * 100:.1f}% is within 10% of budget!"
@@ -3110,7 +3053,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         print(" 🔥 ALERT: summary for test exceeded the 10% budget threshold.\n")
 
-        print(f"👉 Test blew past budget by +{percent_over_budget * 100:.4f}%")
+        print(f"👉 Test blew past budget by {percent_over_budget * 100:.4f}%")
         print(
             f"   [Total Expected: {expected_row_sums:.4f}s | "
             f"Total Actual: {actual_row_sums:.4f}s]"
