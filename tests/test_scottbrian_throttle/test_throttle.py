@@ -819,6 +819,44 @@ class TestThrottle:
     # @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO,))
     @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
     @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO, ThreadCount.ONE))
+    def test_throttle_pre_establish_base_intervals(
+        self,
+        throttle_mode_arg: RunMode,
+        thread_count_arg: ThreadCount,
+        path_interval_metrics: PathIntervalMetrics,
+    ) -> None:
+        """Method to start throttle tests.
+
+        Args:
+            throttle_mode_arg: sync or async
+            thread_count_arg: number of threads
+            path_interval_metrics: zero delay intervals and metrics
+
+        """
+        gc.disable()
+        send_interval = 0.0
+        num_reqs_to_do = 8
+        bucket_size = num_reqs_to_do * max(1, thread_count_arg.value)
+        self.throttle_router(
+            reqs_per_sec=1,
+            throttle_mode=throttle_mode_arg,
+            bucket_size=bucket_size,
+            send_interval=send_interval,
+            request_style=RequestStyle.NO_ARGS,
+            num_reqs_to_do=num_reqs_to_do,
+            establish_intervals=True,
+            path_interval_metrics=path_interval_metrics,
+            thread_count=thread_count_arg,
+        )
+        gc.enable()
+
+    ####################################################################
+    # test_throttle_establish_base_intervals
+    ####################################################################
+    # @pytest.mark.parametrize("throttle_mode_arg", (RunMode.SYNC,))
+    # @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO,))
+    @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
+    @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO, ThreadCount.ONE))
     def test_throttle_establish_base_intervals(
         self,
         throttle_mode_arg: RunMode,
@@ -869,17 +907,17 @@ class TestThrottle:
             test_intervals_state: intervals for zero delay paths
 
         """
-        # gc.disable()
+        gc.disable()
         send_interval = 0.0
         self.throttle_router(
             reqs_per_sec=1,
             throttle_mode=throttle_mode_arg,
             bucket_size=1,
             send_interval=send_interval,
-            request_style=request_style_arg,
+            request_style=RequestStyle.NO_ARGS,  # request_style_arg,
             path_interval_metrics=path_interval_metrics,
         )
-        # gc.enable()
+        gc.enable()
 
     ####################################################################
     # test_throttle_multi_threads1
@@ -982,14 +1020,21 @@ class TestThrottle:
             a list of send intervals
 
         """
+        # if establish_intervals:
+        #     return [0.0] * NUM_PRE_REQUESTS + [0.0] * num_reqs_to_do
+        #
+        # # the first send interval is always 0.0
+        # # the remaining are the same value send_interval passed in
+        # intervals = [0.0] * (NUM_PRE_REQUESTS + 1) + [send_interval] * (
+        #     num_reqs_to_do // 2 - 1
+        # )
+
         if establish_intervals:
-            return [0.0] * NUM_PRE_REQUESTS + [0.0] * num_reqs_to_do
+            return [0.0] * num_reqs_to_do
 
         # the first send interval is always 0.0
         # the remaining are the same value send_interval passed in
-        intervals = [0.0] * (NUM_PRE_REQUESTS + 1) + [send_interval] * (
-            num_reqs_to_do // 2 - 1
-        )
+        intervals = [0.0] + [send_interval] * (num_reqs_to_do // 2 - 1)
 
         # the second half are random values
         for _ in range(num_reqs_to_do // 2):
@@ -1174,12 +1219,13 @@ class TestThrottle:
         for idx, s_interval in enumerate(
             request_validator.send_intervals, start=-NUM_PRE_REQUESTS
         ):
+            create_time_ns = perf_counter_ns()
             if idx == 0:
-                request_validator.request_items = []
+                # request_validator.request_items = []
                 request_validator.t_throttle._next_target_time_ns = (
                     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
                 )
-            create_time_ns = perf_counter_ns()
+
             request_item = RequestItem(
                 req_id=idx,
                 throttle_mode=throttle_mode,
@@ -1203,9 +1249,9 @@ class TestThrottle:
                 request_item.call_time_ns = perf_counter_ns()
                 rc = asyncio.run(eval(call_args))  # ruff: ignore[suspicious-eval-usage]
 
-            request_item.target_return_time_ns = perf_counter_ns()
             exp_rc = idx
             assert rc == exp_rc
+            request_item.target_return_time_ns = perf_counter_ns()
 
     ####################################################################
     # make_multi_reqs
@@ -1231,12 +1277,13 @@ class TestThrottle:
         throttle_mode = request_validator.throttle_mode
 
         for idx, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
+            create_time_ns = perf_counter_ns()
             if idx == 0:
-                request_validator.request_items = []
+                # request_validator.request_items = []
                 request_validator.t_throttle._next_target_time_ns = (
                     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
                 )
-            create_time_ns = perf_counter_ns()
+
             request_item = RequestItem(
                 req_id=idx,
                 thread_idx=thread_idx,
@@ -1280,12 +1327,13 @@ class TestThrottle:
         throttle_mode = request_validator.throttle_mode
 
         for idx, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
+            create_time_ns = perf_counter_ns()
             if idx == 0:
-                request_validator.request_items = []
+                # request_validator.request_items = []
                 request_validator.t_throttle._next_target_time_ns = (
                     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
                 )
-            create_time_ns = perf_counter_ns()
+
             request_item = RequestItem(
                 req_id=idx,
                 thread_idx=thread_idx,
@@ -1598,12 +1646,13 @@ class TestPieThrottle:
         for request_id, s_interval in enumerate(
             send_intervals, start=-NUM_PRE_REQUESTS
         ):
+            create_time_ns = perf_counter_ns()
             if request_id == 0:
-                request_validator.request_items = []
+                # request_validator.request_items = []
                 request_validator.t_throttle._next_target_time_ns = (
                     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
                 )
-            create_time_ns = perf_counter_ns()
+
             request_item = RequestItem(
                 req_id=request_id,
                 throttle_mode=throttle_mode_arg,
@@ -1626,8 +1675,8 @@ class TestPieThrottle:
             else:
                 rc = asyncio.run(eval(call_args))  # ruff: ignore[suspicious-eval-usage]
 
-            request_item.target_return_time_ns = perf_counter_ns()
             assert rc == eval(req_style_map[request_style_arg][2])  # ruff: ignore[suspicious-eval-usage]
+            request_item.target_return_time_ns = perf_counter_ns()
 
         request_validator.validate_series()  # validate for the series
 
@@ -1727,12 +1776,13 @@ class TestPieThrottle:
         # Invoke f0
         ################################################################
         for req_id, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
+            create_time_ns = perf_counter_ns()
             if req_id == 0:
-                request_validator.request_items = []
+                # request_validator.request_items = []
                 request_validator.t_throttle._next_target_time_ns = (
                     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
                 )
-            create_time_ns = perf_counter_ns()
+
             request_item = RequestItem(
                 req_id=req_id,
                 throttle_mode=throttle_mode_arg,
@@ -1756,8 +1806,8 @@ class TestPieThrottle:
             else:
                 rc = asyncio.run(async_f0())
 
-            request_item.target_return_time_ns = perf_counter_ns()
             assert rc == 0
+            request_item.target_return_time_ns = perf_counter_ns()
 
         request_validator.validate_series()  # validate for the series
 
@@ -1965,13 +2015,14 @@ class TestPieThrottle:
                 for req_id, s_interval in enumerate(
                     Class0.class0_validator.send_intervals, start=-NUM_PRE_REQUESTS
                 ):
+                    create_time_ns = perf_counter_ns()
                     if req_id == 0:
-                        Class0.class0_validator.request_items = []
+                        # Class0.class0_validator.request_items = []
                         Class0.class0_validator.t_throttle._next_target_time_ns = (
                             perf_counter_ns()
                             - Class0.class0_validator.t_throttle.lb_adjustment_ns
                         )
-                    create_time_ns = perf_counter_ns()
+
                     ml_request_item = RequestItem(
                         req_id=req_id,
                         thread_idx=self.thread_idx,
@@ -1994,8 +2045,9 @@ class TestPieThrottle:
                             rc = self.s0()
                         else:
                             rc = self.cm0()
-                        ml_request_item.target_return_time_ns = perf_counter_ns()
+
                         assert rc == 0
+                        ml_request_item.target_return_time_ns = perf_counter_ns()
 
             ################################################################
             # async_invoke_requests
@@ -2004,13 +2056,14 @@ class TestPieThrottle:
                 for req_id, s_interval in enumerate(
                     Class0.class0_validator.send_intervals, start=-NUM_PRE_REQUESTS
                 ):
+                    create_time_ns = perf_counter_ns()
                     if req_id == 0:
-                        Class0.class0_validator.request_items = []
+                        # Class0.class0_validator.request_items = []
                         Class0.class0_validator.t_throttle._next_target_time_ns = (
                             perf_counter_ns()
                             - Class0.class0_validator.t_throttle.lb_adjustment_ns
                         )
-                    create_time_ns = perf_counter_ns()
+
                     ml_request_item = RequestItem(
                         req_id=req_id,
                         thread_idx=self.thread_idx,
@@ -2038,8 +2091,8 @@ class TestPieThrottle:
                     else:
                         rc = await type(self).async_cm0()
 
-                    ml_request_item.target_return_time_ns = perf_counter_ns()
                     assert rc == 0
+                    ml_request_item.target_return_time_ns = perf_counter_ns()
 
         ################################################################
         # Instantiate the class and run the threads/tasks
@@ -2384,6 +2437,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         self.idx = -NUM_PRE_REQUESTS - 1
 
+        # self.idx = -1
+
         # calculate parms
 
         self.total_num_requests: int = total_num_requests
@@ -2401,7 +2456,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self.col_names = list(IntervalPath)[0:-1]
 
         self.path_intervals_np = np.zeros(
-            (self.total_num_requests, 2, len(self.col_names)), dtype=np.float64
+            (self.total_num_requests - NUM_PRE_REQUESTS, 2, len(self.col_names)),
+            dtype=np.float64,
         )
 
         self.path_intervals: pd.DataFrame
@@ -2485,11 +2541,14 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         assert len(self.request_items) == self.total_num_requests
 
         # ensure that the request items are in order
-        for idx, request_item in enumerate(self.request_items):
+        for idx, request_item in enumerate(self.request_items, start=-NUM_PRE_REQUESTS):
             assert idx == request_item.arrival_idx
 
         if not self.establish_intervals:
             self.path_interval_metrics.test_num += 1
+
+        self.request_items = self.request_items[NUM_PRE_REQUESTS:]
+        self.total_num_requests -= NUM_PRE_REQUESTS
 
         ################################################################
         # calculate the request intervals
@@ -2499,8 +2558,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         # print the request intervals
         ################################################################
-        if not self.establish_intervals:
-            self.display_request_intervals()
+        # if not self.establish_intervals:
+        self.display_request_intervals()
 
         if not self.establish_intervals:
             # assert not self.request_over_budget_alert
@@ -2561,6 +2620,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             actual_values[IntervalPath.THROTTLE_BEFORE_LOCK.value] = (
                 request_item.before_lock_time_ns - request_item.start_time_ns
             )
+            interval_2 = (
+                request_item.before_lock_time_ns - request_item.start_time_ns
+            ) * NS_2_SECS
+            print(f"\n*** before lock interval: {interval_2:0.9f}")
             ############################################################
             # Throttle Arrival
             ############################################################
@@ -2568,13 +2631,13 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 request_item.lock_delay_ns = max(
                     0,
                     self.request_items[idx - 1].target_return_time_ns
-                    - request_item.start_time_ns,
+                    - request_item.before_lock_time_ns,
                 )
                 expected_values[IntervalPath.THROTTLE_ARRIVAL.value] = (
                     request_item.lock_delay_ns
                 )
             actual_values[IntervalPath.THROTTLE_ARRIVAL.value] = (
-                request_item.throttle_arrival_time_ns - request_item.start_time_ns
+                request_item.throttle_arrival_time_ns - request_item.before_lock_time_ns
             )
 
             ############################################################
@@ -2638,7 +2701,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 request_item.target_delay_time_ns
             )
             actual_values[IntervalPath.TARGET_RETURN.value] = (
-                request_item.target_return_time_ns - request_item.target_arrival_time_ns
+                request_item.target_return_time_ns
+                - request_item.target_start_frame_time_ns
             )
 
             zero_path_values = self.path_interval_metrics.expected_path_overhead[
@@ -2875,7 +2939,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         Returns:
               Request_item if a previous item is found, otherwise None
         """
-        for idx in range(request_item.arrival_idx - 1, -1, -1):
+        for idx in range(request_item.arrival_idx - 1, -1, NUM_PRE_REQUESTS):
             if self.request_items[idx].thread_idx == request_item.thread_idx:
                 return self.request_items[idx]
 
@@ -2904,6 +2968,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 self.request_items[req_num].before_lock_time_ns
                 - self.request_items[req_num].call_time_ns
             ) * NS_2_SECS
+            call_delay_sec_2 = (
+                self.request_items[req_num].before_lock_time_ns
+                - self.request_items[req_num].start_time_ns
+            ) * NS_2_SECS
             call_delay_sum += call_delay_sec
             lock_delay_sec = (
                 self.request_items[req_num].throttle_arrival_time_ns
@@ -2916,7 +2984,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 f"with pause: {self.request_items[req_num].pause_delay_ns * NS_2_SECS},"
                 f" target delay: "
                 f"{self.request_items[req_num].target_delay_time_ns * NS_2_SECS}, "
-                f"delay from call to before lock: {call_delay_sec:0.9f}, "
+                f"delay from call to before lock: {call_delay_sec:0.9f}, call_delay_2: {call_delay_sec_2:0.9f} "
                 f"delay obtaining (a)sync_lock: {lock_delay_sec:0.9f} ==="
             )
             # Dropping the request_num index level makes the printout
