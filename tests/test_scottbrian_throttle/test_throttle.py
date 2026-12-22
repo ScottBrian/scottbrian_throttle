@@ -73,7 +73,7 @@ MAX_RATIO_EXP_VS_ACT_DELAY = 1.10
 Max_Diff_Threshold_SECS = 0.5
 OVER_TIME_BUDGET_RATIO = 0.10
 OVER_BUDGET_FACTOR = 2.0
-NUM_PRE_REQUESTS = 4
+NUM_PRE_REQUESTS = 0
 
 
 ########################################################################
@@ -819,44 +819,6 @@ class TestThrottle:
     # @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO,))
     @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
     @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO, ThreadCount.ONE))
-    def test_throttle_pre_establish_base_intervals(
-        self,
-        throttle_mode_arg: RunMode,
-        thread_count_arg: ThreadCount,
-        path_interval_metrics: PathIntervalMetrics,
-    ) -> None:
-        """Method to start throttle tests.
-
-        Args:
-            throttle_mode_arg: sync or async
-            thread_count_arg: number of threads
-            path_interval_metrics: zero delay intervals and metrics
-
-        """
-        gc.disable()
-        send_interval = 0.0
-        num_reqs_to_do = 8
-        bucket_size = num_reqs_to_do * max(1, thread_count_arg.value)
-        self.throttle_router(
-            reqs_per_sec=1,
-            throttle_mode=throttle_mode_arg,
-            bucket_size=bucket_size,
-            send_interval=send_interval,
-            request_style=RequestStyle.NO_ARGS,
-            num_reqs_to_do=num_reqs_to_do,
-            establish_intervals=True,
-            path_interval_metrics=path_interval_metrics,
-            thread_count=thread_count_arg,
-        )
-        gc.enable()
-
-    ####################################################################
-    # test_throttle_establish_base_intervals
-    ####################################################################
-    # @pytest.mark.parametrize("throttle_mode_arg", (RunMode.SYNC,))
-    # @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO,))
-    @pytest.mark.parametrize("throttle_mode_arg", tuple(RunMode))
-    @pytest.mark.parametrize("thread_count_arg", (ThreadCount.ZERO, ThreadCount.ONE))
     def test_throttle_establish_base_intervals(
         self,
         throttle_mode_arg: RunMode,
@@ -873,7 +835,7 @@ class TestThrottle:
         """
         gc.disable()
         send_interval = 0.0
-        num_reqs_to_do = 8
+        num_reqs_to_do = 256 + NUM_PRE_REQUESTS
         bucket_size = num_reqs_to_do * max(1, thread_count_arg.value)
         self.throttle_router(
             reqs_per_sec=1,
@@ -914,7 +876,8 @@ class TestThrottle:
             throttle_mode=throttle_mode_arg,
             bucket_size=1,
             send_interval=send_interval,
-            request_style=RequestStyle.NO_ARGS,  # request_style_arg,
+            request_style=request_style_arg,
+            num_reqs_to_do=32 + NUM_PRE_REQUESTS,
             path_interval_metrics=path_interval_metrics,
         )
         gc.enable()
@@ -958,7 +921,7 @@ class TestThrottle:
             send_interval=send_interval,
             request_style=RequestStyle.POS_1,
             thread_count=thread_count_1_arg,
-            num_reqs_to_do=8,
+            num_reqs_to_do=16 + NUM_PRE_REQUESTS,
             path_interval_metrics=path_interval_metrics,
         )
 
@@ -996,7 +959,7 @@ class TestThrottle:
             send_interval=send_interval,
             request_style=RequestStyle.POS_1,
             thread_count=thread_count_2_arg,
-            num_reqs_to_do=16,
+            num_reqs_to_do=16 + NUM_PRE_REQUESTS,
             path_interval_metrics=path_interval_metrics,
         )
 
@@ -1006,7 +969,7 @@ class TestThrottle:
     @staticmethod
     def build_intervals(
         send_interval: float = 0.0,
-        num_reqs_to_do: int = 16,
+        num_reqs_to_do: int = 16 + NUM_PRE_REQUESTS,
         establish_intervals: bool = False,
     ) -> list[float]:
         """Build the list of send intervals.
@@ -1020,15 +983,6 @@ class TestThrottle:
             a list of send intervals
 
         """
-        # if establish_intervals:
-        #     return [0.0] * NUM_PRE_REQUESTS + [0.0] * num_reqs_to_do
-        #
-        # # the first send interval is always 0.0
-        # # the remaining are the same value send_interval passed in
-        # intervals = [0.0] * (NUM_PRE_REQUESTS + 1) + [send_interval] * (
-        #     num_reqs_to_do // 2 - 1
-        # )
-
         if establish_intervals:
             return [0.0] * num_reqs_to_do
 
@@ -1055,7 +1009,7 @@ class TestThrottle:
         request_style: RequestStyle,
         path_interval_metrics: PathIntervalMetrics,
         thread_count: ThreadCount = ThreadCount.ZERO,
-        num_reqs_to_do: int = 8,
+        num_reqs_to_do: int = 16 + NUM_PRE_REQUESTS,
         establish_intervals: bool = False,
     ) -> None:
         """Create the throttle and validator and start the tests.
@@ -1077,6 +1031,7 @@ class TestThrottle:
             f"throttle_router entered: {reqs_per_sec=}, {str(throttle_mode)=},"
             f"{bucket_size=}, {send_interval=}, {request_style=}, {thread_count=} ",
         )
+        bucket_size += NUM_PRE_REQUESTS
         ################################################################
         # get send interval list
         ################################################################
@@ -1220,11 +1175,10 @@ class TestThrottle:
             request_validator.send_intervals, start=-NUM_PRE_REQUESTS
         ):
             create_time_ns = perf_counter_ns()
-            if idx == 0:
-                # request_validator.request_items = []
-                request_validator.t_throttle._next_target_time_ns = (
-                    perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
-                )
+            # if idx == 0:
+            #     request_validator.t_throttle._next_target_time_ns = (
+            #         perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
+            #     )
 
             request_item = RequestItem(
                 req_id=idx,
@@ -1278,11 +1232,10 @@ class TestThrottle:
 
         for idx, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
             create_time_ns = perf_counter_ns()
-            if idx == 0:
-                # request_validator.request_items = []
-                request_validator.t_throttle._next_target_time_ns = (
-                    perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
-                )
+            # if idx == 0:
+            #     request_validator.t_throttle._next_target_time_ns = (
+            #         perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
+            #     )
 
             request_item = RequestItem(
                 req_id=idx,
@@ -1328,11 +1281,10 @@ class TestThrottle:
 
         for idx, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
             create_time_ns = perf_counter_ns()
-            if idx == 0:
-                # request_validator.request_items = []
-                request_validator.t_throttle._next_target_time_ns = (
-                    perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
-                )
+            # if idx == 0:
+            #     request_validator.t_throttle._next_target_time_ns = (
+            #         perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
+            #     )
 
             request_item = RequestItem(
                 req_id=idx,
@@ -1392,7 +1344,7 @@ class TestPieThrottle:
         ################################################################
         # f0
         ################################################################
-        @throttle(reqs_per_sec=reqs_per_sec)
+        @throttle(reqs_per_sec=reqs_per_sec, bucket_size=1 + NUM_PRE_REQUESTS)
         async def async_f0() -> int:
             request_item = request_validator.set_idx_and_times()
             if request_item.target_delay_time_ns > 0:
@@ -1401,7 +1353,11 @@ class TestPieThrottle:
                 # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 0
 
-        @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
+        @throttle(
+            reqs_per_sec=reqs_per_sec,
+            bucket_size=1 + NUM_PRE_REQUESTS,
+            convert_to_async=convert_to_sync,
+        )
         def f0() -> int:
             request_item = request_validator.set_idx_and_times()
             if request_item.target_delay_time_ns > 0:
@@ -1411,7 +1367,7 @@ class TestPieThrottle:
         ################################################################
         # f1
         ################################################################
-        @throttle(reqs_per_sec=reqs_per_sec)
+        @throttle(reqs_per_sec=reqs_per_sec, bucket_size=1 + NUM_PRE_REQUESTS)
         async def async_f1(req_id: int) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
@@ -1421,7 +1377,11 @@ class TestPieThrottle:
                 # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 1
 
-        @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
+        @throttle(
+            reqs_per_sec=reqs_per_sec,
+            bucket_size=1 + NUM_PRE_REQUESTS,
+            convert_to_async=convert_to_sync,
+        )
         def f1(req_id: int) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
@@ -1432,7 +1392,7 @@ class TestPieThrottle:
         ################################################################
         # f2
         ################################################################
-        @throttle(reqs_per_sec=reqs_per_sec)
+        @throttle(reqs_per_sec=reqs_per_sec, bucket_size=1 + NUM_PRE_REQUESTS)
         async def async_f2(req_id: int, reqs_per_sec: float) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
@@ -1443,7 +1403,11 @@ class TestPieThrottle:
                 # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 2
 
-        @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
+        @throttle(
+            reqs_per_sec=reqs_per_sec,
+            bucket_size=1 + NUM_PRE_REQUESTS,
+            convert_to_async=convert_to_sync,
+        )
         def f2(req_id: int, reqs_per_sec: float) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
@@ -1455,7 +1419,7 @@ class TestPieThrottle:
         ################################################################
         # f3
         ################################################################
-        @throttle(reqs_per_sec=reqs_per_sec)
+        @throttle(reqs_per_sec=reqs_per_sec, bucket_size=1 + NUM_PRE_REQUESTS)
         async def async_f3(*, req_id: int) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
@@ -1465,7 +1429,11 @@ class TestPieThrottle:
                 # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 3
 
-        @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
+        @throttle(
+            reqs_per_sec=reqs_per_sec,
+            bucket_size=1 + NUM_PRE_REQUESTS,
+            convert_to_async=convert_to_sync,
+        )
         def f3(*, req_id: int) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
@@ -1476,7 +1444,7 @@ class TestPieThrottle:
         ################################################################
         # f4
         ################################################################
-        @throttle(reqs_per_sec=reqs_per_sec)
+        @throttle(reqs_per_sec=reqs_per_sec, bucket_size=1 + NUM_PRE_REQUESTS)
         async def async_f4(*, req_id: int, interval: float) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
@@ -1487,7 +1455,11 @@ class TestPieThrottle:
                 # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 4
 
-        @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
+        @throttle(
+            reqs_per_sec=reqs_per_sec,
+            bucket_size=1 + NUM_PRE_REQUESTS,
+            convert_to_async=convert_to_sync,
+        )
         def f4(*, req_id: int, interval: float) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
@@ -1499,7 +1471,7 @@ class TestPieThrottle:
         ################################################################
         # f5
         ################################################################
-        @throttle(reqs_per_sec=reqs_per_sec)
+        @throttle(reqs_per_sec=reqs_per_sec, bucket_size=1 + NUM_PRE_REQUESTS)
         async def async_f5(req_id: int, *, interval: float) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
@@ -1510,7 +1482,11 @@ class TestPieThrottle:
                 # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 5
 
-        @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
+        @throttle(
+            reqs_per_sec=reqs_per_sec,
+            bucket_size=1 + NUM_PRE_REQUESTS,
+            convert_to_async=convert_to_sync,
+        )
         def f5(req_id: int, *, interval: float) -> int:
             request_item = request_validator.set_idx_and_times()
             assert req_id == request_item.req_id
@@ -1522,7 +1498,7 @@ class TestPieThrottle:
         ################################################################
         # f6
         ################################################################
-        @throttle(reqs_per_sec=reqs_per_sec)
+        @throttle(reqs_per_sec=reqs_per_sec, bucket_size=1 + NUM_PRE_REQUESTS)
         async def async_f6(
             req_id: int,
             reqs_per_sec: float,
@@ -1541,7 +1517,11 @@ class TestPieThrottle:
                 # Pauser().pause_ns(request_item.target_delay_time_ns)
             return request_item.req_id + 42 + 6
 
-        @throttle(reqs_per_sec=reqs_per_sec, convert_to_async=convert_to_sync)
+        @throttle(
+            reqs_per_sec=reqs_per_sec,
+            bucket_size=1 + NUM_PRE_REQUESTS,
+            convert_to_async=convert_to_sync,
+        )
         def f6(
             req_id: int,
             reqs_per_sec: float,
@@ -1598,7 +1578,8 @@ class TestPieThrottle:
         ################################################################
         # get send interval list
         ################################################################
-        num_reqs_to_do = 16
+        num_reqs_to_do = 16 + NUM_PRE_REQUESTS
+        bucket_size = 1 + NUM_PRE_REQUESTS
         send_intervals = TestThrottle.build_intervals(
             send_interval,
             num_reqs_to_do,
@@ -1615,7 +1596,7 @@ class TestPieThrottle:
         request_validator = RequestValidator(
             reqs_per_sec=reqs_per_sec_arg,
             throttle_mode=throttle_mode_arg,
-            bucket_size=1,
+            bucket_size=bucket_size,
             total_num_requests=num_reqs_to_do,
             send_interval=send_interval,
             send_intervals=send_intervals,
@@ -1647,11 +1628,10 @@ class TestPieThrottle:
             send_intervals, start=-NUM_PRE_REQUESTS
         ):
             create_time_ns = perf_counter_ns()
-            if request_id == 0:
-                # request_validator.request_items = []
-                request_validator.t_throttle._next_target_time_ns = (
-                    perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
-                )
+            # if request_id == 0:
+            #     request_validator.t_throttle._next_target_time_ns = (
+            #         perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
+            #     )
 
             request_item = RequestItem(
                 req_id=request_id,
@@ -1709,11 +1689,11 @@ class TestPieThrottle:
         ################################################################
         pauser = Pauser()
         send_interval = (1 / reqs_per_sec_arg) * send_interval_mult_arg
-
+        bucket_size_arg += NUM_PRE_REQUESTS
         ################################################################
         # get send interval list
         ################################################################
-        num_reqs_to_do = 16
+        num_reqs_to_do = 16 + NUM_PRE_REQUESTS
         send_intervals = TestThrottle.build_intervals(
             send_interval,
             num_reqs_to_do,
@@ -1777,11 +1757,10 @@ class TestPieThrottle:
         ################################################################
         for req_id, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
             create_time_ns = perf_counter_ns()
-            if req_id == 0:
-                # request_validator.request_items = []
-                request_validator.t_throttle._next_target_time_ns = (
-                    perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
-                )
+            # if req_id == 0:
+            #     request_validator.t_throttle._next_target_time_ns = (
+            #         perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
+            #     )
 
             request_item = RequestItem(
                 req_id=req_id,
@@ -1845,11 +1824,11 @@ class TestPieThrottle:
         # Instantiate Request Validator
         ################################################################
         send_interval = (1 / reqs_per_sec_2_arg) * send_interval_mult_arg
-
+        bucket_size_arg += NUM_PRE_REQUESTS
         ################################################################
         # get send interval list
         ################################################################
-        num_reqs_to_do = 16
+        num_reqs_to_do = 16 + NUM_PRE_REQUESTS
         send_intervals = TestThrottle.build_intervals(
             send_interval,
             num_reqs_to_do,
@@ -2016,12 +1995,11 @@ class TestPieThrottle:
                     Class0.class0_validator.send_intervals, start=-NUM_PRE_REQUESTS
                 ):
                     create_time_ns = perf_counter_ns()
-                    if req_id == 0:
-                        # Class0.class0_validator.request_items = []
-                        Class0.class0_validator.t_throttle._next_target_time_ns = (
-                            perf_counter_ns()
-                            - Class0.class0_validator.t_throttle.lb_adjustment_ns
-                        )
+                    # if req_id == 0:
+                    #     Class0.class0_validator.t_throttle._next_target_time_ns = (
+                    #         perf_counter_ns()
+                    #         - Class0.class0_validator.t_throttle.lb_adjustment_ns
+                    #     )
 
                     ml_request_item = RequestItem(
                         req_id=req_id,
@@ -2057,12 +2035,11 @@ class TestPieThrottle:
                     Class0.class0_validator.send_intervals, start=-NUM_PRE_REQUESTS
                 ):
                     create_time_ns = perf_counter_ns()
-                    if req_id == 0:
-                        # Class0.class0_validator.request_items = []
-                        Class0.class0_validator.t_throttle._next_target_time_ns = (
-                            perf_counter_ns()
-                            - Class0.class0_validator.t_throttle.lb_adjustment_ns
-                        )
+                    # if req_id == 0:
+                    #     Class0.class0_validator.t_throttle._next_target_time_ns = (
+                    #         perf_counter_ns()
+                    #         - Class0.class0_validator.t_throttle.lb_adjustment_ns
+                    #     )
 
                     ml_request_item = RequestItem(
                         req_id=req_id,
@@ -2372,6 +2349,50 @@ class TestThrottleMisc:
         )
         assert comp_ns_not_start == 5 * interval_ns
 
+    ####################################################################
+    # test_display_metrics_summary
+    ####################################################################
+    # See conftest for reqs_per_sec_arg parametrized arg
+    def test_display_metrics_summary(
+        self, path_interval_metrics: PathIntervalMetrics
+    ) -> None:
+        """Method to display metrics summary.
+
+        Args:
+            path_interval_metrics: contains the metrics to display
+
+        """
+        flowers("Summary Metrics for Tests:")
+
+        print(f"\n*** number of tests: {path_interval_metrics.test_num}")
+
+        expected_sum = sum(path_interval_metrics.expected_interval_test_sums)
+        actual_sum = sum(path_interval_metrics.actual_interval_test_sums)
+        pct_actual_over_expected_ratio = (actual_sum - expected_sum) / expected_sum
+        print(
+            "\n*** all tests percent actual over expected: "
+            f"{pct_actual_over_expected_ratio * 100:0.4f}%"
+        )
+
+        print(
+            f"\n*** number of tests above bogey of {OVER_TIME_BUDGET_RATIO * 100}%: "
+            f"{path_interval_metrics.total_num_tests_above_bogey}"
+        )
+
+        flowers("Summary Metrics for Requests:")
+
+        print(
+            "\n*** total number of requests: "
+            f"{path_interval_metrics.total_num_requests}"
+        )
+
+        print(f"\n*** number of pre-requests: {NUM_PRE_REQUESTS}")
+
+        print(
+            f"\n*** number of requests above bogey of {OVER_TIME_BUDGET_RATIO * 100}%: "
+            f"{path_interval_metrics.total_num_requests_above_bogey}"
+        )
+
 
 SECS_2_NS: Final[int] = 1000000000
 NS_2_SECS: Final[float] = 0.000000001
@@ -2558,14 +2579,11 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         # print the request intervals
         ################################################################
-        # if not self.establish_intervals:
-        self.display_request_intervals()
-
         if not self.establish_intervals:
+            self.display_request_intervals()
             # assert not self.request_over_budget_alert
             assert not self.test_over_budget_alert
 
-        self.idx = -1
         validate_end_time = perf_counter_ns()
         total_val_time = (validate_end_time - validate_start_time) * NS_2_SECS
         print(f"\n*** total validate time: {total_val_time}")
@@ -2623,7 +2641,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             interval_2 = (
                 request_item.before_lock_time_ns - request_item.start_time_ns
             ) * NS_2_SECS
-            print(f"\n*** before lock interval: {interval_2:0.9f}")
+
             ############################################################
             # Throttle Arrival
             ############################################################
@@ -2939,7 +2957,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         Returns:
               Request_item if a previous item is found, otherwise None
         """
-        for idx in range(request_item.arrival_idx - 1, -1, NUM_PRE_REQUESTS):
+        for idx in range(request_item.arrival_idx - 1, -1, -1):
             if self.request_items[idx].thread_idx == request_item.thread_idx:
                 return self.request_items[idx]
 
@@ -2963,14 +2981,13 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # 6. Group by request_num and print each section cleanly
         call_delay_sum: float = 0.0
         lock_delay_sum: float = 0.0
+        percent_over_expected = (
+            self.df_actual_intervals_sum - self.df_expected_intervals_sum
+        ) / self.df_expected_intervals_sum.replace(0, 1)
         for req_num, group in formatted_summary.groupby(level="request_num"):
             call_delay_sec = (
                 self.request_items[req_num].before_lock_time_ns
                 - self.request_items[req_num].call_time_ns
-            ) * NS_2_SECS
-            call_delay_sec_2 = (
-                self.request_items[req_num].before_lock_time_ns
-                - self.request_items[req_num].start_time_ns
             ) * NS_2_SECS
             call_delay_sum += call_delay_sec
             lock_delay_sec = (
@@ -2978,13 +2995,16 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
                 - self.request_items[req_num].before_lock_time_ns
             ) * NS_2_SECS
             lock_delay_sum += lock_delay_sec
+            plus_sign = "+" if percent_over_expected[req_num] > 0 else ""
             print(
                 f"\n=== Request Num: {req_num}, "
-                f"Thread: {self.request_items[req_num].thread_idx}  "
+                f"Thread: {self.request_items[req_num].thread_idx}, "
+                f"PCT over expected: "
+                f"{plus_sign}{percent_over_expected[req_num] * 100:0.4f}% "
                 f"with pause: {self.request_items[req_num].pause_delay_ns * NS_2_SECS},"
                 f" target delay: "
                 f"{self.request_items[req_num].target_delay_time_ns * NS_2_SECS}, "
-                f"delay from call to before lock: {call_delay_sec:0.9f}, call_delay_2: {call_delay_sec_2:0.9f} "
+                f"delay from call to before lock: {call_delay_sec:0.9f}, "
                 f"delay obtaining (a)sync_lock: {lock_delay_sec:0.9f} ==="
             )
             # Dropping the request_num index level makes the printout
@@ -3019,7 +3039,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # print over budget report
         ################################################################
         # if not self.establish_intervals:
-        self.display_over_budget_items(
+        self.display_over_budget_requests(
             self.df_expected_intervals_sum,
             self.df_actual_intervals_sum,
             self.df_impact,
@@ -3034,7 +3054,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ####################################################################
     # display_over_budget_items
     ####################################################################
-    def display_over_budget_items(
+    def display_over_budget_requests(
         self,
         expected_row_sums: pd.DataFrame | pd.Series | float,
         actual_row_sums: pd.DataFrame | pd.Series | float,
@@ -3061,6 +3081,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             return
 
         self.request_over_budget_alert = True
+        self.path_interval_metrics.total_num_requests += len(percent_over_budget)
+        self.path_interval_metrics.total_num_requests_above_bogey += len(slow_test_ids)
+
         s_char = "s" if len(slow_test_ids) > 1 else ""
         print(
             f" 🔥 ALERT: {len(slow_test_ids)} request{s_char} of "
@@ -3073,7 +3096,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             tot_act = actual_row_sums.loc[test_id]
             tot_exp = expected_row_sums.loc[test_id]
 
-            print(f"👉 Test #{test_id} blew past budget by +{over_pct:.4f}%")
+            plus_sign = "+" if over_pct > 0 else ""
+            print(
+                f"👉 Request #{test_id} blew past budget by {plus_sign}{over_pct:.4f}%"
+            )
             print(f"   [Total Expected: {tot_exp:.9f}s | Total Actual: {tot_act:.9f}s]")
             print("   Breakdown of Impact (% of entire budget consumed by overhead):")
 
@@ -3099,8 +3125,8 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ####################################################################
     def display_over_budget_test(
         self,
-        expected_row_sums: pd.Series,
-        actual_row_sums: pd.Series,
+        expected_row_sums: float,
+        actual_row_sums: float,
         df_impact: pd.DataFrame | pd.Series,
     ) -> None:
 
@@ -3108,6 +3134,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # Guard against dividing by zero if expected time is somehow 0
         div_by = 1 if expected_row_sums == 0 else expected_row_sums
         percent_over_budget = (actual_row_sums - expected_row_sums) / div_by
+
+        self.path_interval_metrics.expected_interval_test_sums.append(expected_row_sums)
+        self.path_interval_metrics.actual_interval_test_sums.append(actual_row_sums)
 
         flowers(" ⏱️  Test Summary Performance Bottleneck Report")
 
@@ -3121,7 +3150,12 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         print(" 🔥 ALERT: summary for test exceeded the 10% budget threshold.\n")
 
-        print(f"👉 Test blew past budget by {percent_over_budget * 100:.4f}%")
+        self.path_interval_metrics.total_num_tests_above_bogey += 1
+
+        plus_sign = "+" if percent_over_budget > 0 else ""
+        print(
+            f"👉 Test blew past budget by {plus_sign}{percent_over_budget * 100:.4f}%"
+        )
         print(
             f"   [Total Expected: {expected_row_sums:.4f}s | "
             f"Total Actual: {actual_row_sums:.4f}s]"
@@ -3141,7 +3175,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         print("=" * 70)
 
-        if percent_over_budget <= OVER_TIME_BUDGET_RATIO:
+        if OVER_TIME_BUDGET_RATIO < abs(percent_over_budget):
             self.test_over_budget_alert = True
 
     ####################################################################
