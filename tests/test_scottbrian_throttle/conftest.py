@@ -104,6 +104,21 @@ class ThreadCount(Enum):
 
 
 ########################################################################
+# IntervalPath
+########################################################################
+class IntervalPath(Enum):
+    """Choose the zero intervals for the path stage."""
+
+    CREATE = 0
+    START = auto()
+    THROTTLE_ARRIVAL = auto()
+    THROTTLE_SEND = auto()
+    TARGET_ARRIVAL = auto()
+    TARGET_RETURN = auto()
+    REQUEST_SUM = auto()
+
+
+########################################################################
 # PathIntervalMetrics
 ########################################################################
 class PathIntervalMetrics:
@@ -111,7 +126,9 @@ class PathIntervalMetrics:
 
     def __init__(self) -> None:
         """Initialize the BaseLineIntervals."""
-        self.expected_path_overhead = np.zeros((9, 3, 8), dtype=np.float64)
+        self.expected_path_overhead = np.zeros(
+            (9, 3, len(IntervalPath) - 1), dtype=np.float64
+        )
 
         self.expected_interval_test_sums: list[float] = []
         self.actual_interval_test_sums: list[float] = []
