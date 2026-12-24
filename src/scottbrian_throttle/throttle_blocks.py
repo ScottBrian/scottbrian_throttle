@@ -133,10 +133,10 @@ class Throttle:
     NS_2_SECS: Final[float] = 0.000000001
 
     __slots__ = (
-        "_arrival_time_ns",
-        "_next_target_time_ns",
-        "_target_interval_ns",
-        "_wait_time_ns",
+        "arrival_time_ns",
+        "next_target_time_ns",
+        "target_interval_ns",
+        "wait_time_ns",
         "async_lock",
         "bucket_size",
         "convert_to_async",
@@ -219,12 +219,12 @@ class Throttle:
         ################################################################
         # Set remainder of vars
         ################################################################
-        self._target_interval_ns: float = (1 / reqs_per_sec) * Throttle.SECS_2_NS
+        self.target_interval_ns: float = (1 / reqs_per_sec) * Throttle.SECS_2_NS
         self.sync_lock = threading.Lock()
         self.async_lock = asyncio.Lock()
-        self._arrival_time_ns = 0.0
+        self.arrival_time_ns = 0.0
         self.sent_time_ns = time.perf_counter_ns()
-        self._wait_time_ns: float = 0.0
+        self.wait_time_ns: float = 0.0
         self.pauser = Pauser()
 
         ################################################################
@@ -232,13 +232,13 @@ class Throttle:
         ################################################################
         self.lb_adjustment_ns: float = max(
             0.0,
-            self._target_interval_ns * (self.bucket_size - 1),
+            self.target_interval_ns * (self.bucket_size - 1),
         )
 
-        self.lb_with_one_request = -self.lb_adjustment_ns + self._target_interval_ns
+        self.lb_with_one_request = -self.lb_adjustment_ns + self.target_interval_ns
 
-        # adjust _next_target_time_ns for normal or lb algo
-        self._next_target_time_ns = time.perf_counter_ns() - self.lb_adjustment_ns
+        # adjust next_target_time_ns for normal or lb algo
+        self.next_target_time_ns = time.perf_counter_ns() - self.lb_adjustment_ns
 
     ####################################################################
     # repr
@@ -294,7 +294,7 @@ class Throttle:
             The target interval in seconds.
 
         """
-        return self._target_interval_ns * Throttle.NS_2_SECS
+        return self.target_interval_ns * Throttle.NS_2_SECS
 
     ####################################################################
     # get_interval
@@ -306,7 +306,7 @@ class Throttle:
             The target interval in nanoseconds.
 
         """
-        return self._target_interval_ns
+        return self.target_interval_ns
 
     ####################################################################
     # get_completion_time_secs
@@ -326,8 +326,8 @@ class Throttle:
 
         """
         if from_start:
-            return (num_requests - 1) * (self._target_interval_ns * Throttle.NS_2_SECS)
-        return num_requests * (self._target_interval_ns * Throttle.NS_2_SECS)
+            return (num_requests - 1) * (self.target_interval_ns * Throttle.NS_2_SECS)
+        return num_requests * (self.target_interval_ns * Throttle.NS_2_SECS)
 
     ####################################################################
     # get_completion_time_ns
@@ -347,8 +347,8 @@ class Throttle:
 
         """
         if from_start:
-            return (num_requests - 1) * self._target_interval_ns
-        return num_requests * self._target_interval_ns
+            return (num_requests - 1) * self.target_interval_ns
+        return num_requests * self.target_interval_ns
 
     ####################################################################
     # sync_send_request
@@ -375,29 +375,26 @@ class Throttle:
         # SYNC mode
         ############################################################
         with self.sync_lock:
-            self._arrival_time_ns = time.perf_counter_ns()
-            self._wait_time_ns = max(
+            self.arrival_time_ns = time.perf_counter_ns()
+            self.wait_time_ns = max(
                 0.0,
-                self._next_target_time_ns - self._arrival_time_ns,
+                self.next_target_time_ns - self.arrival_time_ns,
             )
-            if (
-                self._next_target_time_ns + self.lb_adjustment_ns
-                < self._arrival_time_ns
-            ):
+            if self.next_target_time_ns + self.lb_adjustment_ns < self.arrival_time_ns:
                 # we are well beyond the target time - we need to start
                 # a new bucket with the first send entry added
-                self._next_target_time_ns = (
-                    self._arrival_time_ns + self.lb_with_one_request
+                self.next_target_time_ns = (
+                    self.arrival_time_ns + self.lb_with_one_request
                 )
 
             else:  # still in the range of the bucket
                 # Sleep, if needed, until we have room in the bucket for
                 # one entry.
-                if self._wait_time_ns > 0:
-                    self.pauser.pause_ns(self._wait_time_ns)
+                if self.wait_time_ns > 0:
+                    self.pauser.pause_ns(self.wait_time_ns)
 
                 # add one entry to the bucket
-                self._next_target_time_ns += self._target_interval_ns
+                self.next_target_time_ns += self.target_interval_ns
 
             self.sent_time_ns = time.perf_counter_ns()
 
@@ -458,29 +455,26 @@ class Throttle:
         # ASYNC mode
         ############################################################
         async with self.async_lock:
-            self._arrival_time_ns = time.perf_counter_ns()
-            self._wait_time_ns = max(
+            self.arrival_time_ns = time.perf_counter_ns()
+            self.wait_time_ns = max(
                 0.0,
-                self._next_target_time_ns - self._arrival_time_ns,
+                self.next_target_time_ns - self.arrival_time_ns,
             )
-            if (
-                self._next_target_time_ns + self.lb_adjustment_ns
-                < self._arrival_time_ns
-            ):
+            if self.next_target_time_ns + self.lb_adjustment_ns < self.arrival_time_ns:
                 # we are well beyond the target time - we need to start
                 # a new bucket with the first send entry added
-                self._next_target_time_ns = (
-                    self._arrival_time_ns + self.lb_with_one_request
+                self.next_target_time_ns = (
+                    self.arrival_time_ns + self.lb_with_one_request
                 )
 
             else:  # still in the range of the bucket
                 # Sleep, if needed, until we have room in the bucket for
                 # one entry.
-                if self._wait_time_ns > 0:
-                    await asyncio.sleep(self._wait_time_ns * Throttle.NS_2_SECS)
+                if self.wait_time_ns > 0:
+                    await asyncio.sleep(self.wait_time_ns * Throttle.NS_2_SECS)
 
                 # add one entry to the bucket
-                self._next_target_time_ns += self._target_interval_ns
+                self.next_target_time_ns += self.target_interval_ns
 
             self.sent_time_ns = time.perf_counter_ns()
 
@@ -519,7 +513,7 @@ class Throttle:
             exc_info=True,  # noqa: LOG014
             extra={
                 "function_name": self.t_name,
-                "throttle_delay": self._wait_time_ns * Throttle.NS_2_SECS,
+                "throttle_delay": self.wait_time_ns * Throttle.NS_2_SECS,
             },
         )
         # 2. Sentry Explicit Fallback (If the developer uses Sentry)

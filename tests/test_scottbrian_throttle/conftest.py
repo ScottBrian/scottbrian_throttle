@@ -132,9 +132,11 @@ class PathIntervalMetrics:
 
         self.expected_interval_test_sums: list[float] = []
         self.actual_interval_test_sums: list[float] = []
+        self.actual_to_expected_ratio_test_results: list[float] = []
         self.total_num_requests: int = 0
         self.total_num_requests_above_bogey: int = 0
         self.total_num_tests_above_bogey: int = 0
+        self.actual_to_expected_ratio_request_results: list[float] = []
         self.test_num: int = 0
 
 

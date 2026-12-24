@@ -1153,7 +1153,7 @@ class TestThrottle:
         ):
             create_time_ns = perf_counter_ns()
             if idx == 0:
-                request_validator.t_throttle._next_target_time_ns = (
+                request_validator.t_throttle.next_target_time_ns = (
                     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
                 )
 
@@ -1210,7 +1210,7 @@ class TestThrottle:
         for idx, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
             create_time_ns = perf_counter_ns()
             if idx == 0:
-                request_validator.t_throttle._next_target_time_ns = (
+                request_validator.t_throttle.next_target_time_ns = (
                     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
                 )
 
@@ -1259,7 +1259,7 @@ class TestThrottle:
         for idx, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
             create_time_ns = perf_counter_ns()
             if idx == 0:
-                request_validator.t_throttle._next_target_time_ns = (
+                request_validator.t_throttle.next_target_time_ns = (
                     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
                 )
 
@@ -1599,7 +1599,7 @@ class TestPieThrottle:
         ):
             create_time_ns = perf_counter_ns()
             if request_id == 0:
-                request_validator.t_throttle._next_target_time_ns = (
+                request_validator.t_throttle.next_target_time_ns = (
                     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
                 )
 
@@ -1727,7 +1727,7 @@ class TestPieThrottle:
         for req_id, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
             create_time_ns = perf_counter_ns()
             if req_id == 0:
-                request_validator.t_throttle._next_target_time_ns = (
+                request_validator.t_throttle.next_target_time_ns = (
                     perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
                 )
 
@@ -1964,7 +1964,7 @@ class TestPieThrottle:
                 ):
                     create_time_ns = perf_counter_ns()
                     if req_id == 0:
-                        Class0.class0_validator.t_throttle._next_target_time_ns = (
+                        Class0.class0_validator.t_throttle.next_target_time_ns = (
                             perf_counter_ns()
                             - Class0.class0_validator.t_throttle.lb_adjustment_ns
                         )
@@ -2004,7 +2004,7 @@ class TestPieThrottle:
                 ):
                     create_time_ns = perf_counter_ns()
                     if req_id == 0:
-                        Class0.class0_validator.t_throttle._next_target_time_ns = (
+                        Class0.class0_validator.t_throttle.next_target_time_ns = (
                             perf_counter_ns()
                             - Class0.class0_validator.t_throttle.lb_adjustment_ns
                         )
@@ -2321,8 +2321,9 @@ class TestThrottleMisc:
     # test_display_metrics_summary
     ####################################################################
     # See conftest for reqs_per_sec_arg parametrized arg
+    @staticmethod
     def test_display_metrics_summary(
-        self, path_interval_metrics: PathIntervalMetrics
+        path_interval_metrics: PathIntervalMetrics,
     ) -> None:
         """Method to display metrics summary.
 
@@ -2347,6 +2348,23 @@ class TestThrottleMisc:
             f"{path_interval_metrics.total_num_tests_above_bogey}"
         )
 
+        max_over_bogey = max(
+            path_interval_metrics.actual_to_expected_ratio_test_results
+        )
+        min_under_bogey = min(
+            path_interval_metrics.actual_to_expected_ratio_test_results
+        )
+
+        print(
+            f"\n*** max over bogey of {OVER_TIME_BUDGET_RATIO * 100}%: "
+            f"{max_over_bogey * 100:0.4f}%"
+        )
+
+        print(
+            f"\n*** min under bogey of {OVER_TIME_BUDGET_RATIO * 100}%: "
+            f"{min_under_bogey * 100:0.4f}%"
+        )
+
         flowers("Summary Metrics for Requests:")
 
         print(
@@ -2360,6 +2378,40 @@ class TestThrottleMisc:
             f"\n*** number of requests above bogey of {OVER_TIME_BUDGET_RATIO * 100}%: "
             f"{path_interval_metrics.total_num_requests_above_bogey}"
         )
+
+        max_over_bogey = max(
+            path_interval_metrics.actual_to_expected_ratio_request_results
+        )
+        min_under_bogey = min(
+            path_interval_metrics.actual_to_expected_ratio_request_results
+        )
+
+        print(
+            f"\n*** max over bogey of {OVER_TIME_BUDGET_RATIO * 100}%: "
+            f"{max_over_bogey * 100:0.4f}%"
+        )
+
+        print(
+            f"\n*** min under bogey of {OVER_TIME_BUDGET_RATIO * 100}%: "
+            f"{min_under_bogey * 100:0.4f}%"
+        )
+
+        sns.set_theme(style="whitegrid")
+
+        # boxplot = intervals_pct.boxplot(column=self.col_names)
+        # plt.xticks(rotation=0)
+        # plt.figure(figsize=(10, 6), dpi=150)
+        # fig, ax = plt.subplots()
+        # plt.boxplot(path_interval_metrics.actual_to_expected_ratio_test_results)
+        plt.hist(path_interval_metrics.actual_to_expected_ratio_test_results)
+        plt.title("Test Path Intervals")
+
+        plt.show()
+
+        plt.hist(path_interval_metrics.actual_to_expected_ratio_request_results)
+        plt.title("Request Path Intervals")
+
+        plt.show()
 
 
 SECS_2_NS: Final[int] = 1000000000
@@ -2480,10 +2532,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         request_item.arrival_idx = self.idx  # first is zero
 
-        request_item.throttle_arrival_time_ns = self.t_throttle._arrival_time_ns
+        request_item.throttle_arrival_time_ns = self.t_throttle.arrival_time_ns
 
-        request_item.throttle_next_target_time_ns = self.t_throttle._next_target_time_ns
-        request_item.actual_throttle_delay_ns = self.t_throttle._wait_time_ns
+        request_item.throttle_next_target_time_ns = self.t_throttle.next_target_time_ns
+        request_item.actual_throttle_delay_ns = self.t_throttle.wait_time_ns
         request_item.throttle_send_time_ns = self.t_throttle.sent_time_ns
         self.request_items.append(request_item)
 
@@ -3004,6 +3056,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         flowers(" ⏱️  Performance Bottleneck Report")
 
+        self.path_interval_metrics.actual_to_expected_ratio_request_results += list(
+            percent_over_budget
+        )
+
         if len(slow_test_ids) == 0:
             print(
                 " ✅ SUCCESS: All requests stayed within 10% of their expected budgets!"
@@ -3068,6 +3124,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         self.path_interval_metrics.expected_interval_test_sums.append(expected_row_sums)
         self.path_interval_metrics.actual_interval_test_sums.append(actual_row_sums)
+        self.path_interval_metrics.actual_to_expected_ratio_test_results.append(
+            actual_row_sums / expected_row_sums
+        )
 
         flowers(" ⏱️  Test Summary Performance Bottleneck Report")
 
