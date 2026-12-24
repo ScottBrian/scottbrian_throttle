@@ -34,9 +34,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pytest
-from pandas.io.sas.sas_constants import column_name_text_subheader_length
-from pydantic import ValidationError
 import seaborn as sns
+from pydantic import ValidationError
 from scottbrian_utils.diag_msg import get_caller_info
 from scottbrian_utils.entry_trace import etrace
 from scottbrian_utils.flower_box import print_flower_box_msg as flowers
@@ -51,7 +50,7 @@ import scottbrian_throttle
 from scottbrian_throttle.throttle import FuncWithThrottleAttr, throttle
 from scottbrian_throttle.throttle_blocks import Throttle
 
-from .conftest import PathIntervalMetrics, ThreadCount, IntervalPath
+from .conftest import IntervalPath, PathIntervalMetrics, ThreadCount
 
 ########################################################################
 
@@ -104,7 +103,15 @@ class IntervalCat(Enum):
     IMPACT = auto()
 
     # __lt__ required for pandas groupby
-    def __lt__(self, other):
+    def __lt__(self, other: IntervalCat) -> bool:
+        """Less than function.
+
+        Args:
+            other: the other IntervalCat to be compared with
+
+        Returns:
+              True when self is less than other, else False.
+        """
         if self.__class__ is other.__class__:
             return self.value < other.value
         return NotImplemented
@@ -2318,6 +2325,128 @@ class TestThrottleMisc:
         assert comp_ns_not_start == 5 * interval_ns
 
     ####################################################################
+    # test_pie_throttle
+    ####################################################################
+    @staticmethod
+    def test_pie_throttle(
+        path_interval_metrics: PathIntervalMetrics,
+    ) -> None:
+        """Method to start throttle tests.
+
+        Args:
+            path_interval_metrics: set of zero delay intervals
+
+        """
+        ################################################################
+        # Instantiate Request Validator
+        ################################################################
+        bucket_size_arg = 1
+        send_interval_mult_arg = 1
+        throttle_mode_arg = RunMode.SYNC
+        reqs_per_sec_arg = 2
+        pauser = Pauser()
+        send_interval = (1 / reqs_per_sec_arg) * send_interval_mult_arg
+        ################################################################
+        # get send interval list
+        ################################################################
+        num_reqs_to_do = 8 + NUM_PRE_REQUESTS
+        send_intervals = TestThrottle.build_intervals(
+            send_interval,
+            num_reqs_to_do,
+        )
+
+        targ_delay_intervals = TestThrottle.build_intervals(
+            send_interval,
+            num_reqs_to_do,
+        )
+
+        ################################################################
+        # set sync_convert
+        ################################################################
+        sync_convert = bool(throttle_mode_arg == RunMode.SYNC_CONVERT)
+
+        ################################################################
+        # Decorate functions with throttle
+        ################################################################
+        @throttle(
+            reqs_per_sec=reqs_per_sec_arg,
+            bucket_size=bucket_size_arg,
+        )
+        async def async_f0() -> int:  # ruff: ignore[unused-async]
+            a_f0_request_item = request_validator.set_idx_and_times()
+            if a_f0_request_item.target_delay_time_ns > 0:
+                await asyncio.sleep(a_f0_request_item.target_delay_time_ns * NS_2_SECS)
+            return 0
+
+        @throttle(
+            reqs_per_sec=reqs_per_sec_arg,
+            bucket_size=bucket_size_arg,
+            convert_to_async=sync_convert,
+        )
+        def f0() -> int:
+            f0_request_item = request_validator.set_idx_and_times()
+            if f0_request_item.target_delay_time_ns > 0:
+                Pauser().pause_ns(f0_request_item.target_delay_time_ns)
+            return 0
+
+        ################################################################
+        # Instantiate the validator
+        ################################################################
+        if throttle_mode_arg in {RunMode.SYNC, RunMode.SYNC_CONVERT}:
+            t_throttle = f0.throttle
+        else:
+            t_throttle = async_f0.throttle
+
+        request_validator = RequestValidator(
+            reqs_per_sec=reqs_per_sec_arg,
+            throttle_mode=throttle_mode_arg,
+            bucket_size=bucket_size_arg,
+            total_num_requests=num_reqs_to_do,
+            send_interval=send_interval,
+            send_intervals=send_intervals,
+            t_throttle=t_throttle,
+            path_interval_metrics=path_interval_metrics,
+        )
+
+        ################################################################
+        # Invoke f0
+        ################################################################
+        for req_id, s_interval in enumerate(send_intervals, start=-NUM_PRE_REQUESTS):
+            create_time_ns = perf_counter_ns()
+            if req_id == 0:
+                request_validator.t_throttle.next_target_time_ns = (
+                    perf_counter_ns() - request_validator.t_throttle.lb_adjustment_ns
+                )
+
+            request_item = RequestItem(
+                req_id=req_id,
+                throttle_mode=throttle_mode_arg,
+                target_delay_time_ns=targ_delay_intervals[req_id] * SECS_2_NS,
+            )
+            request_item.create_time_ns = create_time_ns
+
+            if s_interval > 0.0:
+                request_item.pause_delay_ns = s_interval * SECS_2_NS
+                if throttle_mode_arg == RunMode.SYNC:
+                    pauser.pause(s_interval)
+                else:
+                    asyncio.run(asyncio.sleep(s_interval))
+
+            request_item.start_time_ns = perf_counter_ns()
+            request_validator.request_deque.appendleft(request_item)
+            if throttle_mode_arg == RunMode.SYNC:
+                rc = f0()
+            elif throttle_mode_arg == RunMode.SYNC_CONVERT:
+                rc = asyncio.run(f0())
+            else:
+                rc = asyncio.run(async_f0())
+
+            assert rc == 0
+            request_item.target_return_time_ns = perf_counter_ns()
+
+        request_validator.validate_series()  # validate for the series
+
+    ####################################################################
     # test_display_metrics_summary
     ####################################################################
     # See conftest for reqs_per_sec_arg parametrized arg
@@ -2973,18 +3102,17 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             f"TestNum: {self.path_interval_metrics.test_num} with {self.send_interval=}"
         )
 
-        # 5. Format the entire multi-indexed DataFrame in one shot
+        # Format the entire multi-indexed DataFrame in one shot
         formatted_summary = self.request_metrics.map(
             lambda x: f"{x:16.9f}" if not pd.isna(x) else f"{'NaN':>16}"
         )
 
-        # 6. Group by request_num and print each section cleanly
-        call_delay_sum: float = 0.0
-        lock_delay_sum: float = 0.0
+        # Group by request_num and print each section cleanly
         percent_over_expected = (
             self.df_actual_intervals_sum - self.df_expected_intervals_sum
         ) / self.df_expected_intervals_sum.replace(0, 1)
         for req_num, group in formatted_summary.groupby(level="request_num"):
+            assert isinstance(req_num, int)
             plus_sign = "+" if percent_over_expected[req_num] > 0 else ""
             print(
                 f"\n=== Request Num: {req_num}, "
@@ -3039,9 +3167,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
     ####################################################################
     def display_over_budget_requests(
         self,
-        expected_row_sums: pd.DataFrame | pd.Series | float,
-        actual_row_sums: pd.DataFrame | pd.Series | float,
-        df_impact: pd.DataFrame | pd.Series | float,
+        expected_row_sums: pd.Series,
+        actual_row_sums: pd.Series,
+        df_impact: pd.Series,
     ) -> None:
 
         # Filter for Slow Tests (Actual exceeded Expected by > 10%)
@@ -3060,6 +3188,9 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             percent_over_budget
         )
 
+        self.path_interval_metrics.total_num_requests += len(percent_over_budget)
+        self.path_interval_metrics.total_num_requests_above_bogey += len(slow_test_ids)
+
         if len(slow_test_ids) == 0:
             print(
                 " ✅ SUCCESS: All requests stayed within 10% of their expected budgets!"
@@ -3068,8 +3199,6 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             return
 
         self.request_over_budget_alert = True
-        self.path_interval_metrics.total_num_requests += len(percent_over_budget)
-        self.path_interval_metrics.total_num_requests_above_bogey += len(slow_test_ids)
 
         s_char = "s" if len(slow_test_ids) > 1 else ""
         print(
@@ -3114,7 +3243,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self,
         expected_row_sums: float,
         actual_row_sums: float,
-        df_impact: pd.DataFrame | pd.Series,
+        df_impact: pd.Series,
     ) -> None:
 
         # Filter for Slow Tests (Actual exceeded Expected by > 10%)

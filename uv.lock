@@ -951,6 +951,18 @@ wheels = [
 ]
 
 [[package]]
+name = "pandas-stubs"
+version = "3.1.2.261202"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/b0/31/dcfb313334a0f528a40ae33db05ddb2b5e5eb55002f2393418fb5dd3868a/pandas_stubs-3.1.2.261202.tar.gz", hash = "sha256:56bcb00b225e9226d7541b0db94f6644af1874a7b520624f038725e919f8eb49", size = 123201, upload-time = "2026-12-02T23:34:18.548Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/bd/b7/dd19b78bd7425b317571f01b3beb154dfbe492b92b41dfac17863c989a34/pandas_stubs-3.1.2.261202-py3-none-any.whl", hash = "sha256:062b0a108edc34b058e05b0cd3a6a9ee5d61be2648574b7d9ab4ebf546dffec5", size = 182517, upload-time = "2026-12-02T23:34:17.422Z" },
+]
+
+[[package]]
 name = "pathspec"
 version = "1.1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -1333,11 +1345,13 @@ source = { editable = "." }
 dependencies = [
     { name = "matplotlib" },
     { name = "mypy" },
+    { name = "pandas-stubs" },
     { name = "pydantic" },
     { name = "scottbrian-locking" },
     { name = "scottbrian-utils" },
     { name = "seaborn" },
     { name = "sentry-sdk" },
+    { name = "types-seaborn" },
     { name = "wrapt" },
 ]
 
@@ -1363,11 +1377,13 @@ dev = [
 requires-dist = [
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "mypy", specifier = ">=2.3.1" },
+    { name = "pandas-stubs", specifier = ">=3.1.2.261202" },
     { name = "pydantic", specifier = "~=2.13" },
     { name = "scottbrian-locking", specifier = "~=3.0" },
     { name = "scottbrian-utils", specifier = "~=7.1" },
     { name = "seaborn", specifier = ">=0.13.2" },
     { name = "sentry-sdk", specifier = "~=2.69" },
+    { name = "types-seaborn", specifier = ">=0.13.2.20261217" },
     { name = "wrapt", specifier = "~=2.5" },
 ]
 
@@ -1667,6 +1683,20 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/e4/51/9aed62104cea109b820bbd6c14245af756112017d309da813ef107d42e7e/typer-0.25.1.tar.gz", hash = "sha256:9616eb8853a09ffeabab1698952f33c6f29ffdbceb4eaeecf571880e8d7664cc", size = 122276, upload-time = "2026-04-30T19:32:16.964Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/3f/f9/2b3ff4e56e5fa7debfaf9eb135d0da96f3e9a1d5b27222223c7296336e5f/typer-0.25.1-py3-none-any.whl", hash = "sha256:75caa44ed46a03fb2dab8808753ffacdbfea88495e74c85a28c5eefcf5f39c89", size = 58409, upload-time = "2026-04-30T19:32:18.271Z" },
+]
+
+[[package]]
+name = "types-seaborn"
+version = "0.13.2.20261217"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "matplotlib" },
+    { name = "numpy" },
+    { name = "pandas-stubs" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7a/2c/2672d90cff137f14d02f76fa8467748aae7bc5545ab0a4d8d08ac9aff845/types_seaborn-0.13.2.20261217.tar.gz", hash = "sha256:11c82cb330e92c82430d3d7404867669551a6d742a0023d300f786f0510dbdcc", size = 30519, upload-time = "2026-12-17T07:53:19.352Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c6/10/049aa5da20692f7cd722dbe1a51470f0ccfca0acb5e61a50ced0978b566b/types_seaborn-0.13.2.20261217-py3-none-any.whl", hash = "sha256:c3567517cc2b63aca530465a487b94294f64f982c4ecf4b8a46439dd39fd3ea5", size = 41213, upload-time = "2026-12-17T07:53:18.485Z" },
 ]
 
 [[package]]

@@ -10,12 +10,8 @@ details
 # Standard Library
 ########################################################################
 import logging
-import math
-from collections import defaultdict
-from dataclasses import dataclass
-from email.policy import default
-from enum import Enum, auto, IntEnum, StrEnum
-from typing import Any, TYPE_CHECKING
+from enum import Enum, IntEnum, StrEnum, auto
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -25,14 +21,12 @@ if TYPE_CHECKING:
 # Third Party
 ########################################################################
 import numpy as np
-import pandas as pd
 import pytest
 
 ########################################################################
 # Local
 ########################################################################
 from scottbrian_utils.exc_hook import ExcHook
-
 
 ########################################################################
 # logging
@@ -177,6 +171,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:  # ruff: ignore[co
             reqs_per_sec_values = (3,)
         metafunc.parametrize("reqs_per_sec_arg", reqs_per_sec_values)
 
+    reqs_per_sec_2_values: tuple[float | int, ...]
     if "reqs_per_sec_2_arg" in metafunc.fixturenames:
         if metafunc.config.getoption("all"):
             reqs_per_sec_2_values = (
