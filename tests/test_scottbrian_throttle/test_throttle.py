@@ -2341,9 +2341,9 @@ class TestThrottleMisc:
         # Instantiate Request Validator
         ################################################################
         bucket_size_arg = 1
-        send_interval_mult_arg = 1
+        send_interval_mult_arg = 0
         throttle_mode_arg = RunMode.SYNC
-        reqs_per_sec_arg = 2
+        reqs_per_sec_arg = 4
         pauser = Pauser()
         send_interval = (1 / reqs_per_sec_arg) * send_interval_mult_arg
         ################################################################
@@ -2638,12 +2638,11 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         self.df_actual_intervals_sum: pd.Series
 
-        self.df_impact: pd.Series
+        self.df_impact: pd.DataFrame
 
         self.request_metrics_sum: pd.DataFrame
 
         self.df_expected_intervals_summary_sum: float
-
         self.df_actual_intervals_summary_sum: float
 
         self.df_impact_summary: pd.Series
@@ -2911,10 +2910,6 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         # exactly for vector math
         df_actual_intervals = df_scaled.xs(IntervalCat.ACTUAL, level=1)
 
-        # if self.establish_intervals:
-        #     df_actual_intervals_2 = df_scaled.xs(IntervalCat.ACTUAL, level=1)
-        #     self.plot_box(df_actual_intervals_2)
-
         df_expected_intervals = df_scaled.xs(IntervalCat.EXPECTED, level=1)
 
         # Perform vectorized math across the entire DataFrame
@@ -2927,16 +2922,18 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         # Calculate the sum of the actual and expected values for each
         # row
+        assert isinstance(df_actual_intervals, pd.DataFrame)
         self.df_actual_intervals_sum = df_actual_intervals.sum(axis=1)
 
+        assert isinstance(df_expected_intervals, pd.DataFrame)
         self.df_expected_intervals_sum = df_expected_intervals.sum(axis=1)
 
         # Divide df_diff by the row sums across the matching rows
         # (axis=0)
+        assert isinstance(df_diff, pd.DataFrame)
         self.df_impact = df_diff.div(self.df_expected_intervals_sum, axis=0).replace(
             [np.inf, -np.inf], np.nan
         )
-
         # Combine everything back into a single multi-indexed
         # DataFrame. This builds a 5-row block for EVERY request_num
         # simultaneously
@@ -2965,9 +2962,10 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
 
         if self.establish_intervals:
             request_metrics_mean = request_metrics_groupby_interval_cat.mean()
+
             self.path_interval_metrics.expected_path_overhead[
                 self.thread_count.value, self.throttle_mode.value
-            ] = request_metrics_mean.loc[IntervalCat.ACTUAL] * SECS_2_NS
+            ] = request_metrics_mean.xs(IntervalCat.ACTUAL) * SECS_2_NS
 
             formatted_summary = request_metrics_mean.map(
                 lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
@@ -2978,98 +2976,33 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
             print(formatted_summary)
 
         self.request_metrics_sum = request_metrics_groupby_interval_cat.sum()
-        df_actual_intervals_summary = self.request_metrics_sum.loc[IntervalCat.ACTUAL]
+
+        df_actual_intervals_summary = self.request_metrics_sum.xs(IntervalCat.ACTUAL)
+        assert isinstance(df_actual_intervals_summary, pd.Series)
 
         self.df_actual_intervals_summary_sum = df_actual_intervals_summary.sum()
 
-        df_expected_intervals_summary = self.request_metrics_sum.loc[
+        df_expected_intervals_summary = self.request_metrics_sum.xs(
             IntervalCat.EXPECTED
-        ]
+        )
+        assert isinstance(df_expected_intervals_summary, pd.Series)
 
         self.df_expected_intervals_summary_sum = df_expected_intervals_summary.sum()
 
         # Perform vectorized math across the entire DataFrame instantly
-        df_diff_summary = df_actual_intervals_summary - df_expected_intervals_summary
+        df_diff_summary: pd.Series = (
+            df_actual_intervals_summary - df_expected_intervals_summary
+        )
 
         df_ratio_summary = df_actual_intervals_summary.div(
             df_expected_intervals_summary
         ).replace([np.inf, -np.inf], np.nan)
 
-        self.df_impact_summary = df_diff_summary.div(
-            self.df_expected_intervals_summary_sum
-        ).replace([np.inf, -np.inf], np.nan)
+        denom = self.df_expected_intervals_summary_sum
+        self.df_impact_summary = df_diff_summary.div(denom if denom != 0 else np.nan)
 
         self.request_metrics_sum.loc[IntervalCat.RATIO] = df_ratio_summary
         self.request_metrics_sum.loc[IntervalCat.IMPACT] = self.df_impact_summary
-
-    ####################################################################
-    # plot_hist
-    ####################################################################
-    def plot_box(self, intervals: pd.DataFrame) -> None:
-        """Plot a histogram of the intervals.
-
-        Args:
-            intervals: the intervals to plot
-
-        """
-        sns.set_theme(style="whitegrid")
-
-        intervals_2_items_sum = intervals.sum(axis=1)
-
-        # formatted_summary = intervals_2_items_sum.map(
-        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        # )
-        # print(f"\n*** intervals_2_items_sum:\n {formatted_summary}")
-
-        intervals[IntervalPath.REQUEST_SUM] = intervals_2_items_sum
-        # formatted_summary = intervals.map(
-        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        # )
-        # print(f"\n*** intervals:\n {formatted_summary}")
-
-        intervals_mean = intervals.mean()
-        # formatted_summary = intervals_mean.map(
-        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        # )
-        # print(f"\n*** intervals_mean:\n {formatted_summary}")
-
-        intervals_diff = intervals - intervals_mean
-
-        # formatted_summary = intervals_diff.map(
-        #     lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        # )
-        # print(f"\n*** intervals_diff:\n {formatted_summary}")
-
-        intervals_ratio = intervals_diff.div(intervals_mean).replace(
-            [np.inf, -np.inf], np.nan
-        )
-
-        df_impact = intervals_diff.div(intervals_2_items_sum, axis=0).replace(
-            [np.inf, -np.inf], np.nan
-        )
-
-        formatted_summary = df_impact.map(
-            lambda x: f"{x:16.12f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-
-        print(f"\n*** df_impact:\n {formatted_summary}")
-
-        intervals_pct = intervals_ratio * 100
-
-        formatted_summary = intervals_pct.map(
-            lambda x: f"{x:0.4f}" if not pd.isna(x) else f"{'NaN':>16}"
-        )
-
-        print(f"\n*** intervals_pct:\n {formatted_summary}")
-
-        # boxplot = intervals_pct.boxplot(column=self.col_names)
-        plt.xticks(rotation=0)
-        # plt.figure(figsize=(10, 6), dpi=150)
-        # fig, ax = plt.subplots()
-        plt.boxplot(intervals_pct)
-        plt.title("Path Intervals")
-
-        plt.show()
 
     ####################################################################
     # get_same_thread_prev_request_item
@@ -3150,6 +3083,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         ################################################################
         # print over budget report
         ################################################################
+        assert isinstance(self.df_impact, pd.DataFrame)
         self.display_over_budget_requests(
             self.df_expected_intervals_sum,
             self.df_actual_intervals_sum,
@@ -3169,7 +3103,7 @@ class RequestValidator:  # ruff: ignore[too-many-public-methods]
         self,
         expected_row_sums: pd.Series,
         actual_row_sums: pd.Series,
-        df_impact: pd.Series,
+        df_impact: pd.DataFrame,
     ) -> None:
 
         # Filter for Slow Tests (Actual exceeded Expected by > 10%)
